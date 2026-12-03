@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
@@ -40,6 +40,7 @@ class LocalProcessingService implements ProcessingService {
         final outputPath = await compilePagesToPdf(
           pages: pages,
           outputFileName: baseName,
+          applyExifOrientation: request.toolId == 'image_to_pdf',
         );
 
         return Success(
@@ -170,9 +171,14 @@ class LocalProcessingService implements ProcessingService {
 
   /// Compiles a list of ScannedPage objects into a single PDF document.
   /// Runs heavy operations inside Isolate.run() off the main thread.
+  ///
+  /// When [applyExifOrientation] is true (e.g. gallery-picked `image_to_pdf`),
+  /// non-HEIC images with an EXIF orientation tag != 1 have their pixels rotated
+  /// right-side-up before embedding into the PDF. Scanned pages keep this false.
   Future<String> compilePagesToPdf({
     required List<ScannedPage> pages,
     required String outputFileName,
+    bool applyExifOrientation = false,
   }) async {
     // 1. Preprocess HEIC/HEIF files natively on main thread if encountered
     final rawDataList = <Map<String, dynamic>>[];
@@ -194,6 +200,8 @@ class LocalProcessingService implements ProcessingService {
         'bytes': preloadedBytes,
         'rotation': page.rotationDegrees,
         'filter': page.filter.name,
+        // HEIC/HEIF is already oriented natively by FlutterImageCompress above.
+        'applyExif': applyExifOrientation && preloadedBytes == null,
       });
     }
 
@@ -219,6 +227,24 @@ class LocalProcessingService implements ProcessingService {
   }
 }
 
+/// Normalizes image pixel orientation using EXIF metadata when present and != 1.
+/// Returns [imageBytes] unchanged if no rotation/flip is needed.
+@visibleForTesting
+Uint8List bakeExifOrientationIfNeeded(Uint8List imageBytes) {
+  final decoded = img.decodeImage(imageBytes);
+  if (decoded == null) {
+    return imageBytes;
+  }
+  final orientation = decoded.exif.imageIfd.orientation;
+  if (!decoded.exif.imageIfd.hasOrientation ||
+      orientation == null ||
+      orientation == 1) {
+    return imageBytes;
+  }
+  final baked = img.bakeOrientation(decoded);
+  return Uint8List.fromList(img.encodeJpg(baked, quality: 90));
+}
+
 /// Top-level isolate worker for compiling PDF without freezing UI
 Future<Uint8List> _isolateCompilePdf(
   List<Map<String, dynamic>> pageDataList,
@@ -230,6 +256,7 @@ Future<Uint8List> _isolateCompilePdf(
     final filePath = data['path'] as String;
     final rotation = data['rotation'] as int? ?? 0;
     final filterName = data['filter'] as String? ?? 'original';
+    final applyExif = data['applyExif'] as bool? ?? false;
 
     if (imageBytes == null) {
       final file = File(filePath);
@@ -242,11 +269,17 @@ Future<Uint8List> _isolateCompilePdf(
       }
     }
 
-    // Apply rotation or filter via package:image if specified
+    // Apply EXIF orientation, manual rotation, or filter via package:image
     if (rotation != 0 || filterName != 'original') {
       final decoded = img.decodeImage(imageBytes);
       if (decoded != null) {
         img.Image transformed = decoded;
+        if (applyExif &&
+            transformed.exif.imageIfd.hasOrientation &&
+            transformed.exif.imageIfd.orientation != null &&
+            transformed.exif.imageIfd.orientation != 1) {
+          transformed = img.bakeOrientation(transformed);
+        }
         if (rotation != 0) {
           transformed = img.copyRotate(transformed, angle: rotation);
         }
@@ -266,6 +299,8 @@ Future<Uint8List> _isolateCompilePdf(
           img.encodeJpg(transformed, quality: 90),
         );
       }
+    } else if (applyExif) {
+      imageBytes = bakeExifOrientationIfNeeded(imageBytes);
     }
 
     final memoryImage = pw.MemoryImage(imageBytes);
