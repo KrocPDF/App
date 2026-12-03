@@ -2180,6 +2180,64 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     );
   }
 
+  Future<void> _showConvertedImagePreview(
+    BuildContext context,
+    ConvertedImageResult res,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  res.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15),
+                ),
+                Text(
+                  '${res.format} • ${res.formattedSize}',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ],
+            ),
+            leading: IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              minScale: 0.5,
+              maxScale: 5.0,
+              child: Image.file(
+                File(res.outputPath),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.image_not_supported_outlined, size: 48),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Preview is not supported for ${res.format} on this device.\nUse Share File or Download to open it in your gallery.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildImageConvertResultStep(
     BuildContext context,
     Color borderColor,
@@ -2229,16 +2287,19 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           child: Column(
             children: [
               if (isPreviewable)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxHeight: 180,
-                      maxWidth: 260,
-                    ),
-                    child: Image.file(
-                      File(res.outputPath),
-                      fit: BoxFit.contain,
+                GestureDetector(
+                  onTap: () => _showConvertedImagePreview(context, res),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxHeight: 180,
+                        maxWidth: 260,
+                      ),
+                      child: Image.file(
+                        File(res.outputPath),
+                        fit: BoxFit.contain,
+                      ),
                     ),
                   ),
                 )
@@ -2281,6 +2342,11 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           runSpacing: 10,
           alignment: WrapAlignment.center,
           children: [
+            OutlinedButton.icon(
+              onPressed: () => _showConvertedImagePreview(context, res),
+              icon: const Icon(Icons.visibility_outlined, size: 18),
+              label: const Text('Preview'),
+            ),
             ElevatedButton.icon(
               onPressed: _isSavedToFiles ? null : _handleDownloadResult,
               icon: Icon(
@@ -3995,6 +4061,17 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           runSpacing: 10,
           alignment: WrapAlignment.center,
           children: [
+            OutlinedButton.icon(
+              onPressed: () {
+                final encodedPath = Uri.encodeComponent(res.outputPath);
+                final encodedTitle = Uri.encodeComponent(res.fileName);
+                context.push(
+                  '/pdf-viewer?path=$encodedPath&title=$encodedTitle',
+                );
+              },
+              icon: const Icon(Icons.visibility_outlined, size: 18),
+              label: const Text('Preview PDF'),
+            ),
             ElevatedButton.icon(
               onPressed: _isCompressedSavedToFiles
                   ? null
