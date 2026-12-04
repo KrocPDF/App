@@ -317,7 +317,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     }
 
     try {
-      final pickedList = await _picker.pickMultiImage();
+      final remainingSlots =
+          AppLimits.maxImageToPdfSelection - _selectedFiles.length;
+      final pickedList = await _picker.pickMultiImage(limit: remainingSlots);
       if (pickedList.isEmpty || !mounted) {
         return;
       }
@@ -350,8 +352,6 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         return;
       }
 
-      final remainingSlots =
-          AppLimits.maxImageToPdfSelection - _selectedFiles.length;
       if (validFiles.length > remainingSlots) {
         final toAdd = validFiles.take(remainingSlots).toList();
         setState(() {
