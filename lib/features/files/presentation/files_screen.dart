@@ -25,6 +25,10 @@ class FilesScreen extends ConsumerStatefulWidget {
 
 class _FilesScreenState extends ConsumerState<FilesScreen>
     with WidgetsBindingObserver {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  FileFilterCategory _selectedCategory = FileFilterCategory.all;
+
   @override
   void initState() {
     super.initState();
@@ -36,8 +40,17 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
 
   @override
   void dispose() {
+    _searchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedCategory = FileFilterCategory.all;
+    });
   }
 
   @override
@@ -444,6 +457,11 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
     final isDark = theme.brightness == Brightness.dark;
     final borderColor = theme.colorScheme.outline;
     final files = ref.watch(savedFilesProvider);
+    final filteredFiles = FilesRepository.filterDocuments(
+      files,
+      query: _searchQuery,
+      category: _selectedCategory,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -469,19 +487,178 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
           constraints: const BoxConstraints(maxWidth: 580),
           child: files.isEmpty
               ? _buildEmptyState(context, isDark, borderColor)
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  itemCount: files.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final doc = files[index];
-                    return _buildFileCard(context, doc, isDark, borderColor);
-                  },
+              : Column(
+                  children: [
+                    _buildSearchAndFilters(context, isDark, borderColor),
+                    Expanded(
+                      child: filteredFiles.isEmpty
+                          ? _buildNoMatchesState(context, isDark, borderColor)
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+                              itemCount: filteredFiles.length,
+                              separatorBuilder: (context, index) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                final doc = filteredFiles[index];
+                                return _buildFileCard(
+                                  context,
+                                  doc,
+                                  isDark,
+                                  borderColor,
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchAndFilters(
+    BuildContext context,
+    bool isDark,
+    Color borderColor,
+  ) {
+    final activeBg = isDark ? Colors.white : Colors.black;
+    final activeFg = isDark ? Colors.black : Colors.white;
+    final inactiveBg = isDark
+        ? const Color(0xFF141414)
+        : const Color(0xFFF5F5F5);
+    final inactiveFg = isDark ? Colors.white70 : Colors.black87;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _searchController,
+            onChanged: (value) {
+              setState(() {
+                _searchQuery = value;
+              });
+            },
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search saved files...',
+              prefixIcon: const Icon(Icons.search, size: 20),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() {
+                          _searchQuery = '';
+                        });
+                      },
+                    )
+                  : null,
+              isDense: true,
+              filled: true,
+              fillColor: inactiveBg,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: borderColor, width: 1),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: borderColor, width: 1),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: activeBg, width: 1.4),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < FileFilterCategory.values.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(FileFilterCategory.values[i].label),
+                    selected: _selectedCategory == FileFilterCategory.values[i],
+                    showCheckmark: false,
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedCategory = FileFilterCategory.values[i];
+                      });
+                    },
+                    selectedColor: activeBg,
+                    backgroundColor: inactiveBg,
+                    side: BorderSide(
+                      color: _selectedCategory == FileFilterCategory.values[i]
+                          ? activeBg
+                          : borderColor,
+                      width: 1,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _selectedCategory == FileFilterCategory.values[i]
+                          ? activeFg
+                          : inactiveFg,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoMatchesState(
+    BuildContext context,
+    bool isDark,
+    Color borderColor,
+  ) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                border: Border.all(color: borderColor, width: 1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.search_off_outlined, size: 32),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'No Matching Files',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'No saved documents match your current search or filter.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: _clearFilters,
+              icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+              label: const Text('Clear filters'),
+            ),
+          ],
         ),
       ),
     );
