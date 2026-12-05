@@ -7,17 +7,100 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../domain/saved_document.dart';
 
+/// Filter categories shown in [FilesScreen] for filtering saved documents.
+enum FileFilterCategory {
+  all('All'),
+  merged('Merged'),
+  compressed('Compressed'),
+  scanned('Scanned'),
+  converted('Converted');
+
+  const FileFilterCategory(this.label);
+
+  /// Display label rendered on the filter chip.
+  final String label;
+}
+
 class FilesRepository {
   static const String documentsFolder = 'KrocPDF_Documents';
   static const String indexFileName = 'documents_index.json';
 
+  final Directory? storageDirectoryOverride;
+
+  FilesRepository({this.storageDirectoryOverride});
+
   Future<Directory> getStorageDirectory() async {
+    final override = storageDirectoryOverride;
+    if (override != null) {
+      if (!await override.exists()) {
+        await override.create(recursive: true);
+      }
+      return override;
+    }
     final appDocsDir = await getApplicationDocumentsDirectory();
     final dir = Directory('${appDocsDir.path}/$documentsFolder');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
     return dir;
+  }
+
+  /// Maps an explicit [SavedDocumentSource] to its [FileFilterCategory], or
+  /// `null` when it belongs only under [FileFilterCategory.all].
+  static FileFilterCategory? categoryForSource(SavedDocumentSource source) {
+    switch (source) {
+      case SavedDocumentSource.merge:
+        return FileFilterCategory.merged;
+      case SavedDocumentSource.compress:
+        return FileFilterCategory.compressed;
+      case SavedDocumentSource.scan:
+        return FileFilterCategory.scanned;
+      case SavedDocumentSource.convert:
+        return FileFilterCategory.converted;
+      case SavedDocumentSource.split:
+      case SavedDocumentSource.importFile:
+        return null;
+    }
+  }
+
+  /// Resolves the effective [FileFilterCategory] for [doc], using its stored
+  /// `sourceType` or falling back to filename-based inference for legacy/imported
+  /// files.
+  static FileFilterCategory? resolveDocumentCategory(SavedDocument doc) {
+    final direct = categoryForSource(doc.sourceType);
+    if (direct != null) return direct;
+    if (doc.sourceType == SavedDocumentSource.importFile) {
+      return categoryForSource(SavedDocument.inferSourceFromName(doc.title));
+    }
+    return null;
+  }
+
+  /// Filters [documents] by [query] (case-insensitive substring match against
+  /// title and filename) and [category] using AND logic, without mutating [documents].
+  static List<SavedDocument> filterDocuments(
+    List<SavedDocument> documents, {
+    String query = '',
+    FileFilterCategory category = FileFilterCategory.all,
+  }) {
+    final normalizedQuery = query.trim().toLowerCase();
+    return documents.where((doc) {
+      if (category != FileFilterCategory.all &&
+          resolveDocumentCategory(doc) != category) {
+        return false;
+      }
+      if (normalizedQuery.isNotEmpty) {
+        final titleMatch = doc.title.toLowerCase().contains(normalizedQuery);
+        final fileName = doc.filePath
+            .split(RegExp(r'[/\\]'))
+            .last
+            .toLowerCase();
+        final fileNameMatch = fileName.contains(normalizedQuery);
+        if (!titleMatch && !fileNameMatch) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
   }
 
   Future<File> _getIndexFile() async {
@@ -56,13 +139,13 @@ class FilesRepository {
             final dotIdx = name.lastIndexOf('.');
             final baseName = dotIdx > 0 ? name.substring(0, dotIdx) : name;
             indexedDocs[entity.path] = SavedDocument(
-              id: 'doc_${DateTime.now().microsecondsSinceEpoch}',
+              id: 'doc_${DateTime.now().microsecondsSinceEpoch}_${indexedDocs.length}',
               title: baseName,
               filePath: entity.path,
               fileSizeBytes: stat.size,
               createdAt: stat.modified,
               pageCount: 1,
-              sourceType: SavedDocumentSource.scan,
+              sourceType: SavedDocument.inferSourceFromName(baseName),
             );
           }
         }

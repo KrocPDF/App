@@ -70,24 +70,64 @@ class SavedDocument {
   }
 
   factory SavedDocument.fromJson(Map<String, dynamic> json) {
+    final title = json['title'] as String;
+    final filePath = json['filePath'] as String;
+    final rawSource = json['sourceType']?.toString();
+    final matchedSource = SavedDocumentSource.values.where(
+      (e) => e.name == rawSource,
+    );
+
     return SavedDocument(
       id: json['id'] as String,
-      title: json['title'] as String,
-      filePath: json['filePath'] as String,
+      title: title,
+      filePath: filePath,
       fileSizeBytes: json['fileSizeBytes'] as int? ?? 0,
       createdAt:
           DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       pageCount: json['pageCount'] as int? ?? 1,
-      sourceType: SavedDocumentSource.values.firstWhere(
-        (e) => e.name == json['sourceType'],
-        orElse: () => SavedDocumentSource.scan,
-      ),
+      sourceType: matchedSource.isNotEmpty
+          ? matchedSource.first
+          : inferSourceFromName(title),
       originalPagePaths:
           (json['originalPagePaths'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
     );
+  }
+
+  /// Infers a [SavedDocumentSource] from filename prefixes or keywords for
+  /// legacy/unindexed files, defaulting to [SavedDocumentSource.importFile].
+  static SavedDocumentSource inferSourceFromName(String name) {
+    final lower = name.trim().toLowerCase();
+    if (lower.startsWith('merged_') ||
+        lower.startsWith('merged ') ||
+        lower.startsWith('merge_') ||
+        lower.contains('_merged')) {
+      return SavedDocumentSource.merge;
+    }
+    if (lower.startsWith('compressed_') ||
+        lower.startsWith('compressed ') ||
+        lower.startsWith('compress_') ||
+        lower.contains('_compressed')) {
+      return SavedDocumentSource.compress;
+    }
+    if (lower.startsWith('scanned_') ||
+        lower.startsWith('scanned ') ||
+        lower.startsWith('scan_') ||
+        lower.contains('_scanned')) {
+      return SavedDocumentSource.scan;
+    }
+    if (lower.startsWith('converted_') ||
+        lower.startsWith('converted ') ||
+        lower.startsWith('convert_') ||
+        lower.contains('_converted')) {
+      return SavedDocumentSource.convert;
+    }
+    if (lower.startsWith('split_') || lower.startsWith('split ')) {
+      return SavedDocumentSource.split;
+    }
+    return SavedDocumentSource.importFile;
   }
 }
