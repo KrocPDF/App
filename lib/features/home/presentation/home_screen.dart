@@ -81,7 +81,13 @@ class HomeScreen extends ConsumerWidget {
                   final tool = displayedTools[index];
                   return ToolGridItem(
                     tool: tool,
-                    onTap: () => context.push('/tool/${tool.id}'),
+                    onTap: () {
+                      if (tool.id == 'image_to_pdf') {
+                        context.push('/tool/image_to_pdf/flow?format=pdf');
+                      } else {
+                        context.push('/tool/${tool.id}');
+                      }
+                    },
                   );
                 },
               ),

@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'document_editor_screen.dart';
+
 import '../../../core/constants/app_limits.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/result/result.dart';
@@ -177,6 +179,12 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           }
         }
       }
+    } else if (_isImageToPdf && widget.initialStepIndex == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedFiles.isEmpty) {
+          _pickImagesFromGallery();
+        }
+      });
     }
   }
 
@@ -294,6 +302,83 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     }
   }
 
+  Future<void> _pickImagesFromGallery() async {
+    if (_selectedFiles.length >= AppLimits.maxImageToPdfSelection) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    try {
+      final remainingSlots =
+          AppLimits.maxImageToPdfSelection - _selectedFiles.length;
+      final pickedList = await _picker.pickMultiImage(limit: remainingSlots);
+      if (pickedList.isEmpty || !mounted) {
+        return;
+      }
+
+      const validator = LocalFileValidationService();
+      final validFiles = <File>[];
+
+      for (final picked in pickedList) {
+        final file = File(picked.path);
+        final validation = validator.validateFile(
+          file,
+          allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
+        );
+        if (validation is Failure<bool, AppError>) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('${picked.name}: ${validation.error.message}'),
+                backgroundColor: Colors.red.shade700,
+              ),
+            );
+          }
+        } else if (!_selectedFiles.any((f) => f.path == file.path) &&
+            !validFiles.any((f) => f.path == file.path)) {
+          validFiles.add(file);
+        }
+      }
+
+      if (validFiles.isEmpty || !mounted) {
+        return;
+      }
+
+      if (validFiles.length > remainingSlots) {
+        final toAdd = validFiles.take(remainingSlots).toList();
+        setState(() {
+          _selectedFiles.addAll(toAdd);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
+            ),
+            backgroundColor: Colors.orange.shade800,
+          ),
+        );
+      } else {
+        setState(() {
+          _selectedFiles.addAll(validFiles);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to pick images from gallery: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _pickFilesFromDevice({
     required List<String> allowedExtensions,
     required bool allowMultiple,
@@ -380,6 +465,33 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text('Merge PDF accepts 2 PDFs; extra files ignored.'),
+              ),
+            );
+          }
+          setState(() {
+            _selectedFiles.addAll(toAdd);
+          });
+        } else if (_isImageToPdf) {
+          final remainingSlots =
+              AppLimits.maxImageToPdfSelection - _selectedFiles.length;
+          if (remainingSlots <= 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
+                ),
+              ),
+            );
+            return;
+          }
+          final toAdd = validFiles.take(remainingSlots).toList();
+          if (validFiles.length > remainingSlots) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
+                ),
+                backgroundColor: Colors.orange.shade800,
               ),
             );
           }
@@ -3125,7 +3237,23 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           alignment: WrapAlignment.center,
           children: [
             ElevatedButton.icon(
-              onPressed: () => context.push('/edit-document'),
+              onPressed: _pickImagesFromGallery,
+              icon: const Icon(Icons.photo_library_outlined, size: 18),
+              label: const Text('Select from Gallery'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _selectedFiles.isEmpty
+                  ? null
+                  : () {
+                      final title = _imageToPdfNameController.text.trim();
+                      ref
+                          .read(documentEditorProvider.notifier)
+                          .init(
+                            _selectedFiles.map((f) => f.path).toList(),
+                            title: title.isNotEmpty ? title : 'Images_to_PDF',
+                          );
+                      context.push('/edit-document');
+                    },
               icon: const Icon(Icons.edit_document, size: 18),
               label: const Text('Open Page Editor'),
             ),
@@ -3163,7 +3291,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '${_selectedFiles.length} ${_selectedFiles.length == 1 ? 'image' : 'images'} selected',
+                      '${_selectedFiles.length} / ${AppLimits.maxImageToPdfSelection} ${_selectedFiles.length == 1 ? 'image' : 'images'} selected',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
