@@ -186,5 +186,11 @@ class FakeSavedFilesNotifier extends StateNotifier<List<SavedDocument>>
   Future<void> rename(SavedDocument doc, String newTitle) async {}
 
   @override
+  Future<RenameDocumentResult> renameSafe(
+    SavedDocument doc,
+    String newTitle,
+  ) async => RenameDocumentResult.noOp(doc);
+
+  @override
   Future<void> delete(SavedDocument doc) async {}
 }

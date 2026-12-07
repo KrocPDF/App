@@ -7,6 +7,65 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../domain/saved_document.dart';
 
+enum RenameOutcome { success, noOp, invalidName, collision, notFound, failed }
+
+class RenameDocumentResult {
+  final RenameOutcome outcome;
+  final SavedDocument? document;
+  final String? errorMessage;
+  final String? suggestedBaseName;
+
+  const RenameDocumentResult._({
+    required this.outcome,
+    this.document,
+    this.errorMessage,
+    this.suggestedBaseName,
+  });
+
+  factory RenameDocumentResult.success(SavedDocument doc) =>
+      RenameDocumentResult._(outcome: RenameOutcome.success, document: doc);
+
+  factory RenameDocumentResult.noOp(SavedDocument doc) =>
+      RenameDocumentResult._(outcome: RenameOutcome.noOp, document: doc);
+
+  factory RenameDocumentResult.invalidName(String message) =>
+      RenameDocumentResult._(
+        outcome: RenameOutcome.invalidName,
+        errorMessage: message,
+      );
+
+  factory RenameDocumentResult.collision({
+    required String message,
+    required String suggestedBaseName,
+  }) => RenameDocumentResult._(
+    outcome: RenameOutcome.collision,
+    errorMessage: message,
+    suggestedBaseName: suggestedBaseName,
+  );
+
+  factory RenameDocumentResult.notFound() => const RenameDocumentResult._(
+    outcome: RenameOutcome.notFound,
+    errorMessage: 'Original file could not be found on disk.',
+  );
+
+  factory RenameDocumentResult.failed(String message) => RenameDocumentResult._(
+    outcome: RenameOutcome.failed,
+    errorMessage: message,
+  );
+}
+
+class FileNameValidation {
+  final bool isValid;
+  final String? sanitizedBaseName;
+  final String? errorMessage;
+
+  const FileNameValidation({
+    required this.isValid,
+    this.sanitizedBaseName,
+    this.errorMessage,
+  });
+}
+
 /// Filter categories shown in [FilesScreen] for filtering saved documents.
 enum FileFilterCategory {
   all('All'),
@@ -24,10 +83,66 @@ enum FileFilterCategory {
 class FilesRepository {
   static const String documentsFolder = 'KrocPDF_Documents';
   static const String indexFileName = 'documents_index.json';
+  static const int maxFileNameLength = 120;
+  static final RegExp _illegalCharsPattern = RegExp(r'[\/\\:\*\?"<>|\x00]');
 
+  /// Optional directory override for unit testing without path_provider channels.
   final Directory? storageDirectoryOverride;
 
   FilesRepository({this.storageDirectoryOverride});
+
+  /// Extracts the extension (including leading dot, e.g. `.pdf`) from [filePath].
+  static String extensionOf(String filePath) {
+    final fileName = filePath
+        .split(Platform.pathSeparator)
+        .last
+        .split('/')
+        .last;
+    final extIndex = fileName.lastIndexOf('.');
+    return extIndex > 0 ? fileName.substring(extIndex) : '.pdf';
+  }
+
+  /// Strips a matching trailing extension (case-insensitive) from [rawTitle].
+  static String stripExtension(String rawTitle, String ext) {
+    var clean = rawTitle.trim();
+    if (ext.isNotEmpty && clean.toLowerCase().endsWith(ext.toLowerCase())) {
+      clean = clean.substring(0, clean.length - ext.length).trim();
+    }
+    return clean;
+  }
+
+  /// Validates [rawInput] as a safe base filename across Android/iOS filesystems.
+  static FileNameValidation validateFileName(
+    String rawInput, {
+    String extension = '.pdf',
+  }) {
+    final clean = stripExtension(rawInput, extension);
+    if (clean.isEmpty) {
+      return const FileNameValidation(
+        isValid: false,
+        errorMessage: 'Filename cannot be empty.',
+      );
+    }
+    if (_illegalCharsPattern.hasMatch(clean)) {
+      return const FileNameValidation(
+        isValid: false,
+        errorMessage: 'Cannot contain / \\ : * ? " < > |',
+      );
+    }
+    if (clean.startsWith('.') || clean.endsWith('.') || clean.contains('..')) {
+      return const FileNameValidation(
+        isValid: false,
+        errorMessage: 'Cannot start/end with "." or contain "..".',
+      );
+    }
+    if (clean.length > maxFileNameLength) {
+      return const FileNameValidation(
+        isValid: false,
+        errorMessage: 'Max $maxFileNameLength characters allowed.',
+      );
+    }
+    return FileNameValidation(isValid: true, sanitizedBaseName: clean);
+  }
 
   Future<Directory> getStorageDirectory() async {
     final override = storageDirectoryOverride;
@@ -293,34 +408,90 @@ class FilesRepository {
     SavedDocument doc,
     String newTitle,
   ) async {
-    final extIndex = doc.filePath.lastIndexOf('.');
-    final ext = extIndex != -1 ? doc.filePath.substring(extIndex) : '.pdf';
+    final res = await renameDocumentSafe(doc, newTitle);
+    return res.document;
+  }
 
-    var cleanTitle = newTitle.trim();
-    if (cleanTitle.toLowerCase().endsWith(ext.toLowerCase())) {
-      cleanTitle = cleanTitle.substring(0, cleanTitle.length - ext.length);
+  /// Safely renames [doc] to [newTitle] with strict validation, case-insensitive
+  /// collision detection, atomic disk rename, and index synchronization.
+  Future<RenameDocumentResult> renameDocumentSafe(
+    SavedDocument doc,
+    String newTitle,
+  ) async {
+    final ext = extensionOf(doc.filePath);
+    final validation = validateFileName(newTitle, extension: ext);
+    if (!validation.isValid || validation.sanitizedBaseName == null) {
+      return RenameDocumentResult.invalidName(
+        validation.errorMessage ?? 'Invalid filename.',
+      );
     }
-    if (cleanTitle.isEmpty || cleanTitle == doc.title) return doc;
+
+    final cleanTitle = validation.sanitizedBaseName!;
+    final currentBaseTitle = stripExtension(doc.title, ext);
+    if (cleanTitle == currentBaseTitle) {
+      return RenameDocumentResult.noOp(doc);
+    }
 
     final dir = await getStorageDirectory();
-    final newPath = '${dir.path}/$cleanTitle$ext';
+    final targetFileName = '$cleanTitle$ext';
+    final newPath = '${dir.path}/$targetFileName';
 
     final oldFile = File(doc.filePath);
-    if (!await oldFile.exists()) return null;
-
-    final renamedFile = await oldFile.rename(newPath);
-    final updatedDoc = doc.copyWith(
-      title: cleanTitle,
-      filePath: renamedFile.path,
-    );
-
-    final currentDocs = await loadDocuments();
-    final index = currentDocs.indexWhere((e) => e.id == doc.id);
-    if (index != -1) {
-      currentDocs[index] = updatedDoc;
-      await _saveIndex(currentDocs);
+    if (!await oldFile.exists()) {
+      return RenameDocumentResult.notFound();
     }
-    return updatedDoc;
+
+    // Check case-insensitive collision against all other files in storage.
+    final existingNamesLower = <String>{};
+    SavedDocument? collidingDoc;
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.isNotEmpty
+              ? entity.uri.pathSegments.last
+              : entity.path.split(Platform.pathSeparator).last;
+          if (name == indexFileName) continue;
+          existingNamesLower.add(name.toLowerCase());
+          if (entity.path != doc.filePath &&
+              name.toLowerCase() == targetFileName.toLowerCase()) {
+            collidingDoc = doc;
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (collidingDoc != null) {
+      var counter = 1;
+      var candidateBase = '$cleanTitle ($counter)';
+      while (existingNamesLower.contains('$candidateBase$ext'.toLowerCase())) {
+        counter++;
+        candidateBase = '$cleanTitle ($counter)';
+      }
+      return RenameDocumentResult.collision(
+        message: 'A file named "$targetFileName" already exists.',
+        suggestedBaseName: candidateBase,
+      );
+    }
+
+    try {
+      final renamedFile = await oldFile.rename(newPath);
+      final updatedDoc = doc.copyWith(
+        title: cleanTitle,
+        filePath: renamedFile.path,
+      );
+
+      final currentDocs = await loadDocuments();
+      final index = currentDocs.indexWhere((e) => e.id == doc.id);
+      if (index != -1) {
+        currentDocs[index] = updatedDoc;
+        await _saveIndex(currentDocs);
+      }
+      return RenameDocumentResult.success(updatedDoc);
+    } on FileSystemException catch (e) {
+      return RenameDocumentResult.failed('Could not rename file: ${e.message}');
+    } catch (e) {
+      return RenameDocumentResult.failed('Could not rename file: $e');
+    }
   }
 
   Future<void> deleteDocument(SavedDocument doc) async {
@@ -382,13 +553,23 @@ class SavedFilesNotifier extends StateNotifier<List<SavedDocument>> {
   }
 
   Future<void> rename(SavedDocument doc, String newTitle) async {
-    final updated = await _repository.renameDocument(doc, newTitle);
-    if (updated != null) {
+    await renameSafe(doc, newTitle);
+  }
+
+  Future<RenameDocumentResult> renameSafe(
+    SavedDocument doc,
+    String newTitle,
+  ) async {
+    final res = await _repository.renameDocumentSafe(doc, newTitle);
+    if (res.outcome == RenameOutcome.success && res.document != null) {
       state = [
         for (final item in state)
-          if (item.id == doc.id) updated else item,
+          if (item.id == doc.id) res.document! else item,
       ];
+    } else if (res.outcome == RenameOutcome.notFound) {
+      await checkExternalDeletions();
     }
+    return res;
   }
 
   Future<void> delete(SavedDocument doc) async {

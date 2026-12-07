@@ -25,6 +25,12 @@ class FilesScreen extends ConsumerStatefulWidget {
 
 class _FilesScreenState extends ConsumerState<FilesScreen>
     with WidgetsBindingObserver {
+  String? _renamingDocId;
+  final TextEditingController _renameController = TextEditingController();
+  final FocusNode _renameFocusNode = FocusNode();
+  String? _renameError;
+  String? _renameSuggestion;
+  bool _isRenaming = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   FileFilterCategory _selectedCategory = FileFilterCategory.all;
@@ -42,6 +48,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
   void dispose() {
     _searchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
+    _renameController.dispose();
+    _renameFocusNode.dispose();
     super.dispose();
   }
 
@@ -301,36 +309,115 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
     );
   }
 
-  Future<void> _handleRename(SavedDocument doc) async {
-    final textController = TextEditingController(text: doc.title);
-    final newTitle = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename File'),
-        content: TextField(
-          controller: textController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'File Name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(textController.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+  void _startInlineRename(SavedDocument doc) {
+    final ext = FilesRepository.extensionOf(doc.filePath);
+    final baseName = FilesRepository.stripExtension(doc.title, ext);
+    _renameController.text = baseName;
+    _renameController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: baseName.length,
     );
+    setState(() {
+      _renamingDocId = doc.id;
+      _renameError = null;
+      _renameSuggestion = null;
+      _isRenaming = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _renameFocusNode.requestFocus();
+      }
+    });
+  }
 
-    if (newTitle != null && newTitle.trim().isNotEmpty && mounted) {
-      await ref.read(savedFilesProvider.notifier).rename(doc, newTitle);
+  void _cancelInlineRename() {
+    setState(() {
+      _renamingDocId = null;
+      _renameError = null;
+      _renameSuggestion = null;
+      _isRenaming = false;
+    });
+  }
+
+  void _onRenameTextChanged(SavedDocument doc, String value) {
+    final ext = FilesRepository.extensionOf(doc.filePath);
+    final validation = FilesRepository.validateFileName(value, extension: ext);
+    setState(() {
+      _renameError = validation.isValid ? null : validation.errorMessage;
+      _renameSuggestion = null;
+    });
+  }
+
+  Future<void> _commitInlineRename(SavedDocument doc) async {
+    if (_isRenaming) return;
+
+    final ext = FilesRepository.extensionOf(doc.filePath);
+    final validation = FilesRepository.validateFileName(
+      _renameController.text,
+      extension: ext,
+    );
+    if (!validation.isValid) {
+      setState(() {
+        _renameError = validation.errorMessage;
+        _renameSuggestion = null;
+      });
+      return;
     }
+
+    setState(() {
+      _isRenaming = true;
+      _renameError = null;
+      _renameSuggestion = null;
+    });
+
+    final result = await ref
+        .read(savedFilesProvider.notifier)
+        .renameSafe(doc, _renameController.text);
+
+    if (!mounted) return;
+
+    switch (result.outcome) {
+      case RenameOutcome.success:
+        final updated = result.document!;
+        setState(() {
+          _renamingDocId = null;
+          _renameError = null;
+          _renameSuggestion = null;
+          _isRenaming = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Renamed to "${updated.title}$ext"'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        break;
+      case RenameOutcome.noOp:
+        _cancelInlineRename();
+        break;
+      case RenameOutcome.invalidName:
+      case RenameOutcome.failed:
+        setState(() {
+          _isRenaming = false;
+          _renameError = result.errorMessage;
+        });
+        break;
+      case RenameOutcome.collision:
+        setState(() {
+          _isRenaming = false;
+          _renameError = result.errorMessage;
+          _renameSuggestion = result.suggestedBaseName;
+        });
+        break;
+      case RenameOutcome.notFound:
+        _cancelInlineRename();
+        _showFileNotFoundSnackBar();
+        break;
+    }
+  }
+
+  Future<void> _handleRename(SavedDocument doc) async {
+    _startInlineRename(doc);
   }
 
   Future<void> _handleDelete(SavedDocument doc) async {
@@ -718,6 +805,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
   ) {
     final formattedDate =
         '${doc.createdAt.year}-${doc.createdAt.month.toString().padLeft(2, '0')}-${doc.createdAt.day.toString().padLeft(2, '0')} ${doc.createdAt.hour.toString().padLeft(2, '0')}:${doc.createdAt.minute.toString().padLeft(2, '0')}';
+    final isRenamingThis = _renamingDocId == doc.id;
+    final ext = FilesRepository.extensionOf(doc.filePath);
 
     return Container(
       decoration: BoxDecoration(
@@ -729,158 +818,227 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => _handleView(doc),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        // File icon (PDF or Image)
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF1E1E1E)
-                                : const Color(0xFFF3F3F3),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
+          if (isRenamingThis) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: Key('inline_rename_field_${doc.id}'),
+                    controller: _renameController,
+                    focusNode: _renameFocusNode,
+                    autofocus: true,
+                    enabled: !_isRenaming,
+                    decoration: InputDecoration(
+                      labelText: 'Rename file',
+                      suffixText: ext,
+                      errorText: _renameError,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (val) => _onRenameTextChanged(doc, val),
+                    onSubmitted: (_) => _commitInlineRename(doc),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  key: Key('inline_rename_save_${doc.id}'),
+                  tooltip: 'Save',
+                  icon: _isRenaming
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check, size: 20),
+                  onPressed:
+                      (_isRenaming ||
+                          _renameError != null ||
+                          _renameController.text.trim().isEmpty)
+                      ? null
+                      : () => _commitInlineRename(doc),
+                ),
+                IconButton(
+                  key: Key('inline_rename_cancel_${doc.id}'),
+                  tooltip: 'Cancel',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: _isRenaming ? null : _cancelInlineRename,
+                ),
+              ],
+            ),
+            if (_renameSuggestion != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: ActionChip(
+                  key: Key('inline_rename_suggestion_${doc.id}'),
+                  label: Text('Use "$_renameSuggestion$ext"'),
+                  onPressed: _isRenaming
+                      ? null
+                      : () {
+                          _renameController.text = _renameSuggestion!;
+                          _commitInlineRename(doc);
+                        },
+                ),
+              ),
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _handleView(doc),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          // File icon (PDF or Image)
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF1E1E1E)
+                                  : const Color(0xFFF3F3F3),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color:
+                                    doc.filePath.toLowerCase().endsWith('.pdf')
+                                    ? const Color(
+                                        0xFFFF9500,
+                                      ).withValues(alpha: 0.4)
+                                    : const Color(
+                                        0xFF007AFF,
+                                      ).withValues(alpha: 0.4),
+                                width: 1,
+                              ),
+                            ),
+                            child: Icon(
+                              doc.filePath.toLowerCase().endsWith('.pdf')
+                                  ? Icons.picture_as_pdf_outlined
+                                  : Icons.image_outlined,
+                              size: 20,
                               color: doc.filePath.toLowerCase().endsWith('.pdf')
-                                  ? const Color(
-                                      0xFFFF9500,
-                                    ).withValues(alpha: 0.4)
-                                  : const Color(
-                                      0xFF007AFF,
-                                    ).withValues(alpha: 0.4),
-                              width: 1,
+                                  ? const Color(0xFFFF9500)
+                                  : const Color(0xFF007AFF),
                             ),
                           ),
-                          child: Icon(
-                            doc.filePath.toLowerCase().endsWith('.pdf')
-                                ? Icons.picture_as_pdf_outlined
-                                : Icons.image_outlined,
-                            size: 20,
-                            color: doc.filePath.toLowerCase().endsWith('.pdf')
-                                ? const Color(0xFFFF9500)
-                                : const Color(0xFF007AFF),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                doc.filePath.toLowerCase().endsWith('.pdf')
-                                    ? (doc.title.toLowerCase().endsWith('.pdf')
-                                          ? doc.title
-                                          : '${doc.title}.pdf')
-                                    : (doc.title.contains('.')
-                                          ? doc.title
-                                          : '${doc.title}${doc.filePath.substring(doc.filePath.lastIndexOf('.'))}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.2,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  doc.filePath.toLowerCase().endsWith('.pdf')
+                                      ? (doc.title.toLowerCase().endsWith(
+                                              '.pdf',
+                                            )
+                                            ? doc.title
+                                            : '${doc.title}.pdf')
+                                      : (doc.title.contains('.')
+                                            ? doc.title
+                                            : '${doc.title}${doc.filePath.substring(doc.filePath.lastIndexOf('.'))}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                doc.filePath.toLowerCase().endsWith('.pdf')
-                                    ? '${doc.formattedSize} • ${doc.pageCount} ${doc.pageCount == 1 ? 'page' : 'pages'} • $formattedDate'
-                                    : '${doc.formattedSize} • ${doc.filePath.split('.').last.toUpperCase()} • $formattedDate',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDark
-                                      ? Colors.white54
-                                      : Colors.black54,
+                                const SizedBox(height: 4),
+                                Text(
+                                  doc.filePath.toLowerCase().endsWith('.pdf')
+                                      ? '${doc.formattedSize} • ${doc.pageCount} ${doc.pageCount == 1 ? 'page' : 'pages'} • $formattedDate'
+                                      : '${doc.formattedSize} • ${doc.filePath.split('.').last.toUpperCase()} • $formattedDate',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? Colors.white54
+                                        : Colors.black54,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              // Overflow popup menu for quick actions
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, size: 20),
-                tooltip: 'File actions',
-                onSelected: (action) {
-                  switch (action) {
-                    case 'view':
-                      _handleView(doc);
-                      break;
-                    case 'share':
-                      _handleShare(doc);
-                      break;
-                    case 'edit':
-                      _handleEdit(doc);
-                      break;
-                    case 'print':
-                      _handlePrint(doc);
-                      break;
-                    case 'rename':
-                      _handleRename(doc);
-                      break;
-                    case 'delete':
-                      _handleDelete(doc);
-                      break;
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                    value: 'view',
-                    child: _ActionRow(
-                      icon: Icons.visibility_outlined,
-                      text: 'View',
+                // Overflow popup menu for quick actions
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  tooltip: 'File actions',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'view':
+                        _handleView(doc);
+                        break;
+                      case 'share':
+                        _handleShare(doc);
+                        break;
+                      case 'edit':
+                        _handleEdit(doc);
+                        break;
+                      case 'print':
+                        _handlePrint(doc);
+                        break;
+                      case 'rename':
+                        _handleRename(doc);
+                        break;
+                      case 'delete':
+                        _handleDelete(doc);
+                        break;
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'view',
+                      child: _ActionRow(
+                        icon: Icons.visibility_outlined,
+                        text: 'View',
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'share',
-                    child: _ActionRow(
-                      icon: Icons.share_outlined,
-                      text: 'Share',
+                    const PopupMenuItem(
+                      value: 'share',
+                      child: _ActionRow(
+                        icon: Icons.share_outlined,
+                        text: 'Share',
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: _ActionRow(icon: Icons.edit_outlined, text: 'Edit'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'print',
-                    child: _ActionRow(
-                      icon: Icons.print_outlined,
-                      text: 'Print',
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: _ActionRow(
+                        icon: Icons.edit_outlined,
+                        text: 'Edit',
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'rename',
-                    child: _ActionRow(
-                      icon: Icons.drive_file_rename_outline,
-                      text: 'Rename',
+                    const PopupMenuItem(
+                      value: 'print',
+                      child: _ActionRow(
+                        icon: Icons.print_outlined,
+                        text: 'Print',
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: _ActionRow(
-                      icon: Icons.delete_outline,
-                      text: 'Delete',
-                      isDestructive: true,
+                    const PopupMenuItem(
+                      value: 'rename',
+                      child: _ActionRow(
+                        icon: Icons.drive_file_rename_outline,
+                        text: 'Rename',
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: _ActionRow(
+                        icon: Icons.delete_outline,
+                        text: 'Delete',
+                        isDestructive: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           const SizedBox(height: 8),
           const Divider(height: 1),
           const SizedBox(height: 6),
