@@ -164,7 +164,9 @@ void main() {
         await tester.tap(find.text('Rename'));
         await tester.pumpAndSettle();
 
-        final fieldFinder = find.byType(TextField);
+        final fieldFinder = find.byKey(
+          Key('inline_rename_field_${notifier.state.first.id}'),
+        );
         expect(fieldFinder, findsOneWidget);
 
         // Illegal character shows inline error
@@ -178,7 +180,7 @@ void main() {
         await tester.tap(find.byTooltip('Save'));
         for (
           int i = 0;
-          i < 15 && find.byType(TextField).evaluate().isNotEmpty;
+          i < 15 && fieldFinder.evaluate().isNotEmpty;
           i++
         ) {
           await tester.runAsync(() async {
@@ -188,7 +190,7 @@ void main() {
         }
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.byType(TextField), findsNothing);
+        expect(fieldFinder, findsNothing);
         expect(find.text('renamed_doc.pdf'), findsOneWidget);
         expect(File('${tempDir.path}/renamed_doc.pdf').existsSync(), isTrue);
       },
