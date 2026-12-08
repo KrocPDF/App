@@ -12,6 +12,7 @@ import 'document_editor_screen.dart';
 import '../../../core/constants/app_limits.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/result/result.dart';
+import '../../../core/utils/app_feedback.dart';
 import '../../../core/utils/storage_permission_helper.dart';
 import '../../../services/file_validation_service.dart';
 import '../../../services/image_conversion_service.dart';
@@ -211,12 +212,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
 
         if (validation is Failure<bool, AppError>) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(validation.error.message),
-                backgroundColor: Colors.red.shade700,
-              ),
-            );
+            AppFeedback.error(context, validation.error.message);
           }
           return;
         }
@@ -234,9 +230,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to pick image: $e')));
+        AppFeedback.error(context, 'Failed to pick image: $e');
       }
     }
   }
@@ -246,10 +240,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         await StoragePermissionHelper.ensureStoragePermission();
     if (!hasPermission) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Storage permission is required to browse images.'),
-          ),
+        AppFeedback.error(
+          context,
+          'Storage permission is required to browse images.',
         );
       }
       return;
@@ -273,12 +266,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
 
       if (validation is Failure<bool, AppError>) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(validation.error.message),
-              backgroundColor: Colors.red.shade700,
-            ),
-          );
+          AppFeedback.error(context, validation.error.message);
         }
         return;
       }
@@ -295,9 +283,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to pick image from storage: $e')),
-        );
+        AppFeedback.error(context, 'Failed to pick image from storage: $e');
       }
     }
   }
@@ -305,12 +291,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
   Future<void> _pickImagesFromGallery() async {
     if (_selectedFiles.length >= AppLimits.maxImageToPdfSelection) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
-            ),
-          ),
+        AppFeedback.info(
+          context,
+          'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
         );
       }
       return;
@@ -335,11 +318,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         );
         if (validation is Failure<bool, AppError>) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${picked.name}: ${validation.error.message}'),
-                backgroundColor: Colors.red.shade700,
-              ),
+            AppFeedback.error(
+              context,
+              '${picked.name}: ${validation.error.message}',
             );
           }
         } else if (!_selectedFiles.any((f) => f.path == file.path) &&
@@ -357,13 +338,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _selectedFiles.addAll(toAdd);
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
-            ),
-            backgroundColor: Colors.orange.shade800,
-          ),
+        AppFeedback.info(
+          context,
+          'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
         );
       } else {
         setState(() {
@@ -372,9 +349,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to pick images from gallery: $e')),
-        );
+        AppFeedback.error(context, 'Failed to pick images from gallery: $e');
       }
     }
   }
@@ -387,10 +362,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         await StoragePermissionHelper.ensureStoragePermission();
     if (!hasPermission) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Storage permission is required to browse files.'),
-          ),
+        AppFeedback.error(
+          context,
+          'Storage permission is required to browse files.',
         );
       }
       return;
@@ -426,11 +400,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
 
         if (validation is Failure<bool, AppError>) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${picked.name}: ${validation.error.message}'),
-                backgroundColor: Colors.red.shade700,
-              ),
+            AppFeedback.error(
+              context,
+              '${picked.name}: ${validation.error.message}',
             );
           }
         } else {
@@ -451,21 +423,17 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         if (_isMergePdf) {
           final remainingSlots = 2 - _selectedFiles.length;
           if (remainingSlots <= 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Merge PDF accepts 2 PDFs at a time. Remove one first.',
-                ),
-              ),
+            AppFeedback.info(
+              context,
+              'Merge PDF accepts 2 PDFs at a time. Remove one first.',
             );
             return;
           }
           final toAdd = validFiles.take(remainingSlots).toList();
           if (validFiles.length > remainingSlots) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Merge PDF accepts 2 PDFs; extra files ignored.'),
-              ),
+            AppFeedback.info(
+              context,
+              'Merge PDF accepts 2 PDFs; extra files ignored.',
             );
           }
           setState(() {
@@ -475,24 +443,17 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           final remainingSlots =
               AppLimits.maxImageToPdfSelection - _selectedFiles.length;
           if (remainingSlots <= 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
-                ),
-              ),
+            AppFeedback.info(
+              context,
+              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Remove some images first.',
             );
             return;
           }
           final toAdd = validFiles.take(remainingSlots).toList();
           if (validFiles.length > remainingSlots) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
-                ),
-                backgroundColor: Colors.orange.shade800,
-              ),
+            AppFeedback.info(
+              context,
+              'Maximum ${AppLimits.maxImageToPdfSelection} images allowed. Only the first $remainingSlots images were added.',
             );
           }
           setState(() {
@@ -512,9 +473,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to pick files: $e')));
+        AppFeedback.error(context, 'Failed to pick files: $e');
       }
     }
   }
@@ -524,13 +483,9 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     if (!mounted) return;
 
     if (savedDocs.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No saved documents in KrocPDF yet. Import or scan files first.',
-          ),
-          duration: Duration(seconds: 3),
-        ),
+      AppFeedback.info(
+        context,
+        'No saved documents in KrocPDF yet. Import or scan files first.',
       );
       return;
     }
@@ -634,9 +589,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         );
         if (validation is Failure<bool, AppError>) {
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(validation.error.message)));
+            AppFeedback.error(context, validation.error.message);
           }
           return;
         }
@@ -836,9 +789,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_conversionResult!.outputPath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Converted file not found on disk.')),
-        );
+        AppFeedback.error(context, 'Converted file not found on disk.');
       }
       return;
     }
@@ -851,9 +802,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_conversionResult!.outputPath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Converted file not found on disk.')),
-        );
+        AppFeedback.error(context, 'Converted file not found on disk.');
       }
       return;
     }
@@ -871,18 +820,14 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _isSavedToFiles = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved "${_conversionResult!.fileName}" to Files.'),
-            backgroundColor: Colors.green.shade700,
-          ),
+        AppFeedback.success(
+          context,
+          'Saved "${_conversionResult!.fileName}" to Files.',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save file: $e')));
+        AppFeedback.error(context, 'Failed to save file: $e');
       }
     }
   }
@@ -945,11 +890,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_compressResult!.outputPath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Compressed PDF file not found on disk.'),
-          ),
-        );
+        AppFeedback.error(context, 'Compressed PDF file not found on disk.');
       }
       return;
     }
@@ -968,11 +909,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       final file = File(_compressResult!.outputPath);
       if (!await file.exists()) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Compressed PDF file not found on disk.'),
-            ),
-          );
+          AppFeedback.error(context, 'Compressed PDF file not found on disk.');
         }
         return;
       }
@@ -989,18 +926,14 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _isCompressedSavedToFiles = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved "${_compressResult!.fileName}" to Files.'),
-            backgroundColor: Colors.green.shade700,
-          ),
+        AppFeedback.success(
+          context,
+          'Saved "${_compressResult!.fileName}" to Files.',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save file: $e')));
+        AppFeedback.error(context, 'Failed to save file: $e');
       }
     } finally {
       _isSavingCompressedPdf = false;
@@ -1192,9 +1125,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_mergeResult!.outputPath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Merged PDF file not found on disk.')),
-        );
+        AppFeedback.error(context, 'Merged PDF file not found on disk.');
       }
       return;
     }
@@ -1211,9 +1142,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       final file = File(_mergeResult!.outputPath);
       if (!await file.exists()) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Merged PDF file not found on disk.')),
-          );
+          AppFeedback.error(context, 'Merged PDF file not found on disk.');
         }
         return;
       }
@@ -1230,18 +1159,14 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _isMergedSavedToFiles = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved "${_mergeResult!.fileName}" to Files.'),
-            backgroundColor: Colors.green.shade700,
-          ),
+        AppFeedback.success(
+          context,
+          'Saved "${_mergeResult!.fileName}" to Files.',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save file: $e')));
+        AppFeedback.error(context, 'Failed to save file: $e');
       }
     } finally {
       _isSavingMergedPdf = false;
@@ -1466,18 +1391,14 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _isSplitSavedToFiles = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved $savedCount PDF files to Saved Documents.'),
-            backgroundColor: Colors.green.shade700,
-          ),
+        AppFeedback.success(
+          context,
+          'Saved $savedCount PDF files to Saved Documents.',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save split files: $e')),
-        );
+        AppFeedback.error(context, 'Failed to save split files: $e');
       }
     } finally {
       if (mounted) {
@@ -3141,9 +3062,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_imageToPdfOutputPath!);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Generated PDF not found on disk.')),
-        );
+        AppFeedback.error(context, 'Generated PDF not found on disk.');
       }
       return;
     }
@@ -3162,18 +3081,11 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
         setState(() {
           _isImageToPdfSavedToFiles = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Saved "$fileName" to Saved Documents.'),
-            backgroundColor: Colors.green.shade700,
-          ),
-        );
+        AppFeedback.success(context, 'Saved "$fileName" to Saved Documents.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save PDF: $e')));
+        AppFeedback.error(context, 'Failed to save PDF: $e');
       }
     } finally {
       if (mounted) {
@@ -3189,9 +3101,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     final file = File(_imageToPdfOutputPath!);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Generated PDF not found on disk.')),
-        );
+        AppFeedback.error(context, 'Generated PDF not found on disk.');
       }
       return;
     }

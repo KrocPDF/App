@@ -6,6 +6,8 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/app_feedback.dart';
+
 /// Validates a user-entered page number string against [pageCount].
 /// Returns the 1-based page number if valid, or `null` if invalid/out of range.
 int? parseValidPdfPageNumber(String rawInput, int pageCount) {
@@ -154,9 +156,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     final file = File(widget.filePath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('File not found.')));
+        AppFeedback.error(context, 'File not found.');
       }
       return;
     }
@@ -168,9 +168,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     final file = File(widget.filePath);
     if (!await file.exists()) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('File not found.')));
+        AppFeedback.error(context, 'File not found.');
       }
       return;
     }
@@ -179,9 +177,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
       await Printing.layoutPdf(onLayout: (_) => bytes, name: widget.title);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Print failed: $e')));
+        AppFeedback.error(context, 'Print failed: $e');
       }
     }
   }
