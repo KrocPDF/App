@@ -577,6 +577,17 @@ class SavedFilesNotifier extends StateNotifier<List<SavedDocument>> {
     state = state.where((e) => e.id != doc.id).toList();
   }
 
+  /// Deletes multiple [docs] from disk and removes them from the in-app index.
+  Future<void> deleteMany(List<SavedDocument> docs) async {
+    if (docs.isEmpty) return;
+    final deletedIds = <String>{};
+    for (final doc in docs) {
+      await _repository.deleteDocument(doc);
+      deletedIds.add(doc.id);
+    }
+    state = state.where((e) => !deletedIds.contains(e.id)).toList();
+  }
+
   Future<void> checkExternalDeletions() async {
     final beforeCount = state.length;
     final valid = state.where((doc) => doc.exists).toList();

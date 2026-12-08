@@ -192,5 +192,13 @@ class FakeSavedFilesNotifier extends StateNotifier<List<SavedDocument>>
   ) async => RenameDocumentResult.noOp(doc);
 
   @override
-  Future<void> delete(SavedDocument doc) async {}
+  Future<void> delete(SavedDocument doc) async {
+    state = state.where((e) => e.id != doc.id).toList();
+  }
+
+  @override
+  Future<void> deleteMany(List<SavedDocument> docs) async {
+    final ids = docs.map((d) => d.id).toSet();
+    state = state.where((e) => !ids.contains(e.id)).toList();
+  }
 }
