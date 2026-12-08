@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 
+import '../../../core/utils/app_feedback.dart';
 import '../../../services/processing/local_processing_service.dart';
 import '../../files/data/files_repository.dart';
 import '../../files/domain/saved_document.dart';
@@ -168,9 +169,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Cropping unavailable: $e')));
+        AppFeedback.error(context, 'Cropping unavailable: $e');
       }
     }
   }
@@ -422,23 +421,16 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         final isPlayServices =
             e.code.contains('PLAY_SERVICES') ||
             (e.message?.contains('Play Services') == true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isPlayServices
-                  ? 'Document Scanner requires Google Play Services, which is not available on this device. You can import files via "Image to PDF".'
-                  : 'Scanner error: ${e.message ?? e.code}',
-            ),
-          ),
+        AppFeedback.info(
+          context,
+          isPlayServices
+              ? 'Document Scanner requires Google Play Services, which is not available on this device. You can import files via "Image to PDF".'
+              : 'Scanner error: ${e.message ?? e.code}',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Camera scanner unavailable on this device.'),
-          ),
-        );
+        AppFeedback.info(context, 'Camera scanner unavailable on this device.');
       }
     }
   }
@@ -471,11 +463,9 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
 
         ref.read(documentEditorProvider.notifier).reset();
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Document saved: "${state.documentTitle}.pdf"'),
-            duration: const Duration(seconds: 3),
-          ),
+        AppFeedback.success(
+          context,
+          'Document saved: "${state.documentTitle}.pdf"',
         );
 
         // Auto-navigate to Files tab so user sees the newly created document at the top
@@ -484,9 +474,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
     } catch (e) {
       if (mounted) {
         ref.read(documentEditorProvider.notifier).setProcessing(false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to compile PDF: $e')));
+        AppFeedback.error(context, 'Failed to compile PDF: $e');
       }
     }
   }

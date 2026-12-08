@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/errors/app_error.dart';
 import '../../../core/result/result.dart';
+import '../../../core/utils/app_feedback.dart';
 import '../../../core/utils/storage_permission_helper.dart';
 import '../../../services/file_validation_service.dart';
 import '../../tool_flow/presentation/document_editor_screen.dart';
@@ -138,9 +139,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
       await Printing.layoutPdf(onLayout: (_) => bytes, name: doc.title);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Print failed: $e')));
+        AppFeedback.error(context, 'Print failed: $e');
       }
     }
   }
@@ -385,12 +384,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
           _renameSuggestion = null;
           _isRenaming = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Renamed to "${updated.title}$ext"'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        AppFeedback.success(context, 'Renamed to "${updated.title}$ext"');
         break;
       case RenameOutcome.noOp:
         _cancelInlineRename();
@@ -448,12 +442,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
     if (confirmed == true && mounted) {
       await ref.read(savedFilesProvider.notifier).delete(doc);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Deleted "${doc.title}.pdf"'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        AppFeedback.success(context, 'Deleted "${doc.title}.pdf"');
       }
     }
   }
@@ -463,10 +452,9 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
         await StoragePermissionHelper.ensureStoragePermission();
     if (!hasPermission) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Storage permission is required to import files.'),
-          ),
+        AppFeedback.error(
+          context,
+          'Storage permission is required to import files.',
         );
       }
       return;
@@ -491,12 +479,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
 
       if (validation is Failure<bool, AppError>) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(validation.error.message),
-              backgroundColor: Colors.red.shade700,
-            ),
-          );
+          AppFeedback.error(context, validation.error.message);
         }
         return;
       }
@@ -507,33 +490,25 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
           .addExternalFile(file, customTitle: originalName);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Imported "${doc.title}.pdf" successfully'),
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'View',
-              onPressed: () => _handleView(doc),
-            ),
-          ),
+        AppFeedback.success(
+          context,
+          'Imported "${doc.title}.pdf" successfully',
+          actionLabel: 'View',
+          onAction: () => _handleView(doc),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to import file: $e')));
+        AppFeedback.error(context, 'Failed to import file: $e');
       }
     }
   }
 
   void _showFileNotFoundSnackBar() {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('File was deleted or moved from device storage.'),
-          duration: Duration(seconds: 3),
-        ),
+      AppFeedback.info(
+        context,
+        'File was deleted or moved from device storage.',
       );
     }
   }

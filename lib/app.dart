@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/theme/app_theme.dart';
+import 'core/utils/app_feedback.dart';
 import 'features/files/presentation/files_screen.dart';
 import 'features/files/presentation/pdf_viewer_screen.dart';
 import 'features/home/presentation/home_screen.dart';
@@ -116,6 +117,7 @@ class KrocApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'KrocPDF',
+      scaffoldMessengerKey: AppFeedback.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
@@ -144,26 +146,20 @@ Future<void> launchDocumentScanner(BuildContext context, WidgetRef ref) async {
       final isPlayServices =
           e.code.contains('PLAY_SERVICES') ||
           (e.message?.contains('Play Services') == true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isPlayServices
-                ? 'Document Scanner requires Google Play Services, which is not available on this device. You can use "Image to PDF" to import files.'
-                : 'Scanner error: ${e.message ?? e.code}',
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      AppFeedback.info(
+        context,
+        isPlayServices
+            ? 'Document Scanner requires Google Play Services, which is not available on this device. You can use "Image to PDF" to import files.'
+            : 'Scanner error: ${e.message ?? e.code}',
+        duration: const Duration(seconds: 4),
       );
     }
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Camera scanner unavailable on this device. You can use "Image to PDF" to import files.',
-          ),
-          duration: Duration(seconds: 4),
-        ),
+      AppFeedback.info(
+        context,
+        'Camera scanner unavailable on this device. You can use "Image to PDF" to import files.',
+        duration: const Duration(seconds: 4),
       );
     }
   }
