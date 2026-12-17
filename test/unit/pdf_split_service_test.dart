@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Rect;
 
@@ -206,36 +207,6 @@ void main() {
       expect(res.isValid, isTrue);
       expect(res.requiresCountConfirmation, isTrue);
     });
-
-    test(
-      'enforces 50-file hard cap across customRanges, everyNPages, and equalParts',
-      () {
-        final customTooMany = List.generate(51, (i) => '${i + 1}').join(', ');
-        final customRes = SplitRangeValidator.validate(
-          mode: SplitMode.customRanges,
-          totalPages: 60,
-          customRangesInput: customTooMany,
-        );
-        expect(customRes.isValid, isFalse);
-        expect(customRes.exceedsHardCap, isTrue);
-
-        final everyNRes = SplitRangeValidator.validate(
-          mode: SplitMode.everyNPages,
-          totalPages: 55,
-          everyN: 1,
-        );
-        expect(everyNRes.isValid, isFalse);
-        expect(everyNRes.exceedsHardCap, isTrue);
-
-        final equalRes = SplitRangeValidator.validate(
-          mode: SplitMode.equalParts,
-          totalPages: 100,
-          equalParts: 51,
-        );
-        expect(equalRes.isValid, isFalse);
-        expect(equalRes.exceedsHardCap, isTrue);
-      },
-    );
 
     test(
       'enforces 50-file hard cap across customRanges, everyNPages, and equalParts',
@@ -612,15 +583,20 @@ void main() {
         final baselineRss = ProcessInfo.currentRss;
         var peakRss = baselineRss;
 
-        final result = await service.splitPdf(
-          inputPath: pdf.path,
-          groups: val.groups,
-          outputDirectory: tempDir.path,
-          onProgress: (_, _) {
-            final current = ProcessInfo.currentRss;
-            if (current > peakRss) peakRss = current;
-          },
-        );
+        final SplitPdfResult result;
+        final sampler = Timer.periodic(const Duration(milliseconds: 10), (_) {
+          final current = ProcessInfo.currentRss;
+          if (current > peakRss) peakRss = current;
+        });
+        try {
+          result = await service.splitPdf(
+            inputPath: pdf.path,
+            groups: val.groups,
+            outputDirectory: tempDir.path,
+          );
+        } finally {
+          sampler.cancel();
+        }
         final afterRss = ProcessInfo.currentRss;
         if (afterRss > peakRss) peakRss = afterRss;
 
@@ -631,297 +607,23 @@ void main() {
           reason: '25-group split RSS delta exceeded 50 MB regression tripwire',
         );
 
-        // Verify no open file handles remain on output files or source file
+        // Verify exclusive lock acquisition, PDF parseability, and deletion
         for (final out in result.files) {
           final f = File(out.outputPath);
           expect(f.existsSync(), isTrue);
-          f.deleteSync();
-          expect(f.existsSync(), isFalse);
-        }
-        pdf.deleteSync();
-        expect(pdf.existsSync(), isFalse);
-      },
-    );
 
-    test(
-      '1-page split extracts single page and handles 1-page source PDF',
-      () async {
-        final singlePagePdf = await _createTestPdf(
-          tempDir,
-          'single.pdf',
-          pageCount: 1,
-        );
-        final multiPagePdf = await _createTestPdf(
-          tempDir,
-          'multi.pdf',
-          pageCount: 5,
-        );
-        const service = PdfSplitService();
+          final raf = f.openSync(mode: FileMode.append);
+          try {
+            raf.lockSync(FileLock.blockingExclusive);
+            raf.unlockSync();
+          } finally {
+            raf.closeSync();
+          }
 
-        final singleValidation = SplitRangeValidator.validate(
-          mode: SplitMode.extractAll,
-          totalPages: 1,
-          prefix: 'only',
-        );
-        final singleResult = await service.splitPdf(
-          inputPath: singlePagePdf.path,
-          groups: singleValidation.groups,
-          outputDirectory: tempDir.path,
-        );
-        expect(singleResult.files.length, equals(1));
-        final outSingle = sf.PdfDocument(
-          inputBytes: File(
-            singleResult.files.first.outputPath,
-          ).readAsBytesSync(),
-        );
-        expect(outSingle.pages.count, equals(1));
-        outSingle.dispose();
+          final parsed = sf.PdfDocument(inputBytes: f.readAsBytesSync());
+          expect(parsed.pages.count, equals(1));
+          parsed.dispose();
 
-        final multiValidation = SplitRangeValidator.validate(
-          mode: SplitMode.customRanges,
-          totalPages: 5,
-          customRangesInput: '3',
-          prefix: 'pick3',
-        );
-        final multiResult = await service.splitPdf(
-          inputPath: multiPagePdf.path,
-          groups: multiValidation.groups,
-          outputDirectory: tempDir.path,
-        );
-        expect(multiResult.files.length, equals(1));
-        expect(multiResult.files.first.pageNumbers, equals([3]));
-        final outPicked = sf.PdfDocument(
-          inputBytes: File(
-            multiResult.files.first.outputPath,
-          ).readAsBytesSync(),
-        );
-        expect(outPicked.pages.count, equals(1));
-        outPicked.dispose();
-      },
-    );
-
-    test(
-      'executes Extract All, Every N Pages, and Equal Parts end-to-end',
-      () async {
-        final pdf = await _createTestPdf(tempDir, 'modes.pdf', pageCount: 7);
-        const service = PdfSplitService();
-
-        // Extract All -> 7 single-page files
-        final extractVal = SplitRangeValidator.validate(
-          mode: SplitMode.extractAll,
-          totalPages: 7,
-        );
-        final extractRes = await service.splitPdf(
-          inputPath: pdf.path,
-          groups: extractVal.groups,
-          outputDirectory: tempDir.path,
-        );
-        expect(extractRes.files.length, equals(7));
-        for (int i = 0; i < 7; i++) {
-          expect(extractRes.files[i].pageNumbers, equals([i + 1]));
-          final doc = sf.PdfDocument(
-            inputBytes: File(extractRes.files[i].outputPath).readAsBytesSync(),
-          );
-          expect(doc.pages.count, equals(1));
-          doc.dispose();
-        }
-
-        // Every 3 Pages -> [1,2,3], [4,5,6], [7]
-        final everyNVal = SplitRangeValidator.validate(
-          mode: SplitMode.everyNPages,
-          totalPages: 7,
-          everyN: 3,
-        );
-        final everyNRes = await service.splitPdf(
-          inputPath: pdf.path,
-          groups: everyNVal.groups,
-          outputDirectory: tempDir.path,
-        );
-        expect(everyNRes.files.length, equals(3));
-        expect(everyNRes.files[0].pageCount, equals(3));
-        expect(everyNRes.files[1].pageCount, equals(3));
-        expect(everyNRes.files[2].pageCount, equals(1));
-
-        // Equal Parts (3) -> [1,2,3], [4,5], [6,7]
-        final equalVal = SplitRangeValidator.validate(
-          mode: SplitMode.equalParts,
-          totalPages: 7,
-          equalParts: 3,
-        );
-        final equalRes = await service.splitPdf(
-          inputPath: pdf.path,
-          groups: equalVal.groups,
-          outputDirectory: tempDir.path,
-        );
-        expect(equalRes.files.length, equals(3));
-        expect(equalRes.files[0].pageCount, equals(3));
-        expect(equalRes.files[1].pageCount, equals(2));
-        expect(equalRes.files[2].pageCount, equals(2));
-      },
-    );
-
-    test(
-      'splits password-protected PDF with correct password and fails on wrong/missing',
-      () async {
-        final encrypted = await _createTestPdf(
-          tempDir,
-          'protected.pdf',
-          pageCount: 4,
-          userPassword: 'secret',
-        );
-        const service = PdfSplitService();
-        final val = SplitRangeValidator.validate(
-          mode: SplitMode.customRanges,
-          totalPages: 4,
-          customRangesInput: '1-2, 3-4',
-        );
-
-        // Missing password throws FormatException
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: encrypted.path,
-            groups: val.groups,
-            outputDirectory: tempDir.path,
-          ),
-          throwsFormatException,
-        );
-
-        // Wrong password throws FormatException
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: encrypted.path,
-            groups: val.groups,
-            password: 'wrong',
-            outputDirectory: tempDir.path,
-          ),
-          throwsFormatException,
-        );
-
-        // Correct password succeeds
-        final ok = await service.splitPdf(
-          inputPath: encrypted.path,
-          groups: val.groups,
-          password: 'secret',
-          outputDirectory: tempDir.path,
-        );
-        expect(ok.files.length, equals(2));
-        for (final out in ok.files) {
-          final doc = sf.PdfDocument(
-            inputBytes: File(out.outputPath).readAsBytesSync(),
-          );
-          expect(doc.pages.count, equals(2));
-          doc.dispose();
-        }
-      },
-    );
-
-    test(
-      'throws ArgumentError / FormatException on invalid splitPdf inputs',
-      () async {
-        final pdf = await _createTestPdf(tempDir, 'bounds.pdf', pageCount: 3);
-        const service = PdfSplitService();
-
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: pdf.path,
-            groups: const [],
-            outputDirectory: tempDir.path,
-          ),
-          throwsArgumentError,
-        );
-
-        final tooManyGroups = List.generate(
-          51,
-          (i) => SplitGroup(
-            partIndex: i + 1,
-            pageNumbers: const [1],
-            label: 'Part ${i + 1}',
-            suggestedFileName: 'p_${i + 1}.pdf',
-          ),
-        );
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: pdf.path,
-            groups: tooManyGroups,
-            outputDirectory: tempDir.path,
-          ),
-          throwsArgumentError,
-        );
-
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: '${tempDir.path}/missing.pdf',
-            groups: [
-              const SplitGroup(
-                partIndex: 1,
-                pageNumbers: [1],
-                label: 'P1',
-                suggestedFileName: 'p1.pdf',
-              ),
-            ],
-            outputDirectory: tempDir.path,
-          ),
-          throwsFormatException,
-        );
-
-        await expectLater(
-          () => service.splitPdf(
-            inputPath: pdf.path,
-            groups: [
-              const SplitGroup(
-                partIndex: 1,
-                pageNumbers: [99],
-                label: 'OOB',
-                suggestedFileName: 'oob.pdf',
-              ),
-            ],
-            outputDirectory: tempDir.path,
-          ),
-          throwsFormatException,
-        );
-      },
-    );
-
-    test(
-      'releases all file handles and bounds RSS growth (<50MB) across 25 groups',
-      () async {
-        final pdf = await _createTestPdf(
-          tempDir,
-          'dispose_25p.pdf',
-          pageCount: 25,
-        );
-        const service = PdfSplitService();
-        final val = SplitRangeValidator.validate(
-          mode: SplitMode.extractAll,
-          totalPages: 25,
-        );
-
-        final baselineRss = ProcessInfo.currentRss;
-        var peakRss = baselineRss;
-
-        final result = await service.splitPdf(
-          inputPath: pdf.path,
-          groups: val.groups,
-          outputDirectory: tempDir.path,
-          onProgress: (_, _) {
-            final current = ProcessInfo.currentRss;
-            if (current > peakRss) peakRss = current;
-          },
-        );
-        final afterRss = ProcessInfo.currentRss;
-        if (afterRss > peakRss) peakRss = afterRss;
-
-        expect(result.files.length, equals(25));
-        expect(
-          peakRss - baselineRss,
-          lessThan(50 * 1024 * 1024),
-          reason: '25-group split RSS delta exceeded 50 MB regression tripwire',
-        );
-
-        // Verify no open file handles remain on output files or source file
-        for (final out in result.files) {
-          final f = File(out.outputPath);
-          expect(f.existsSync(), isTrue);
           f.deleteSync();
           expect(f.existsSync(), isFalse);
         }
