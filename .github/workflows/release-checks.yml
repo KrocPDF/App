@@ -3,7 +3,21 @@ name: Main Release & Artifact Pipeline
 on:
   push:
     branches: [ main ]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        default: all
+        options:
+          - all
+          - android
+          - ios
+          - web
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-checks-${{ github.ref }}
@@ -46,6 +60,7 @@ jobs:
 
   build-android-release:
     name: Build Android Release APKs
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: [verify-main]
@@ -80,18 +95,61 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Release APKs (Split per ABI)
-        run: flutter build apk --release --split-per-abi
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
+          test "v$version" = "$GITHUB_REF_NAME"
 
-      - name: Upload Release APKs
+      - name: Configure release signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?Configure Android release signing before publishing a tag}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing key alias}"
+          : "${ANDROID_KEY_PASSWORD:?Missing key password}"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build Release APKs (Split per ABI)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+
+      - name: Upload ARM64 APK
         uses: actions/upload-artifact@v4
         with:
-          name: krocpdf-android-apks
-          path: build/app/outputs/flutter-apk/*.apk
+          name: krocpdf-android-arm64-v8a
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARMv7 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: krocpdf-android-armeabi-v7a
+          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: krocpdf-android-x86_64
+          path: build/app/outputs/flutter-apk/app-x86_64-release.apk
+          if-no-files-found: error
           retention-days: 14
 
   build-web-release:
     name: Build Web Release Bundle
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'web'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [verify-main]
@@ -120,3 +178,71 @@ jobs:
           path: build/web
           retention-days: 14
 
+  build-ios-release:
+    name: Build unsigned iOS IPA
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'ios'
+    runs-on: macos-15
+    timeout-minutes: 45
+    needs: [verify-main]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Build iOS without signing
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          mv build/ios/iphoneos/Runner.app Payload/
+          zip -qry -y krocpdf-ios-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: krocpdf-ios-unsigned
+          path: krocpdf-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish tagged release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [build-android-release, build-ios-release, build-web-release]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: krocpdf-android-*
+          merge-multiple: true
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: krocpdf-ios-unsigned
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: krocpdf-web-bundle
+          path: web
+
+      - name: Package web bundle
+        run: |
+          cd web
+          zip -qr ../release/krocpdf-web.zip .
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release/*

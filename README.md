@@ -30,10 +30,25 @@ An all-in-one, privacy-first file converter and PDF toolkit built with Flutter.
 
 ## Platform Status
 
-- **Android:** Verified. `minSdkVersion = 24`, `targetSdkVersion = 35`. Release builds require zero runtime permissions. Debug builds include `android.permission.INTERNET` solely for Flutter tooling/debugging.
-- **iOS:** Configured. Deployment target `13.0`, bundle identifier `com.krocpdf.app`. Note: iOS is unbuilt and unverified in Phase 1 and will be validated on a macOS host using this repository in a later phase.
+- **Android:** Verified. `minSdkVersion = 24`, `targetSdkVersion = 35`. Release builds are available as separate APKs for ARM64, ARMv7, and x86_64.
+- **iOS:** Configured. Deployment target `13.0`, bundle identifier `com.krocpdf.app`. The release pipeline produces an unsigned device IPA; it must be signed before installation.
 
 ---
+
+## Builds & Releases
+
+Run **Main Release & Artifact Pipeline** from Actions to build all platforms or only Android, iOS, or Web. Android APKs are split by ABI; iOS artifacts are unsigned.
+
+To publish a release, update the version and increment the build number in `pubspec.yaml`, then push a matching tag (for example, `v1.0.1`). The pipeline publishes APKs, the unsigned IPA, and a web ZIP.
+
+Configure these repository Actions secrets before publishing:
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded release keystore
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Keep the same signing key for every published Android release. Regular non-tag CI builds use debug signing; those APKs are not suitable for distributing updates.
 
 ## Setup & Running Locally
 
