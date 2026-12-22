@@ -185,7 +185,7 @@
 
 ## D-018: User-Initiated Android Updates
 - Date: 2026-12-23
-- Change: Settings checks the public KrockPDF-App GitHub release endpoint only when the user requests it. Stable releases are compared against the installed Android version and matched to a supported ABI.
+- Change: Settings checks the public KrocPDF/App GitHub release endpoint only when the user requests it. Stable releases are compared against the installed Android version and matched to a supported ABI.
 - Privacy: No background checks or document uploads. Android declares Internet and unknown-app installation permissions for this feature; the user must confirm installation in the system installer. iOS and Web do not expose APK updates.
 - Distribution: Published APKs must use the same signing key and increasing version codes; Android validates the update signature. Debug-signed CI artifacts are not intended for updating production installs.
 - Status: Accepted

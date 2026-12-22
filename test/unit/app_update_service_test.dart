@@ -12,7 +12,7 @@ Map<String, dynamic> release(String tag, List<String> abis) => {
         'name': 'app-$abi-release.apk',
         'size': 1024,
         'browser_download_url':
-            'https://github.com/roshancodespace/KrockPDF-App/releases/download/$tag/app-$abi-release.apk',
+            'https://github.com/KrocPDF/App/releases/download/$tag/app-$abi-release.apk',
       },
   ],
 };

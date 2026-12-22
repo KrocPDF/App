@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
-const _repository = 'roshancodespace/KrockPDF-App';
+const _repository = 'KrocPDF/App';
 const _channel = MethodChannel('com.krocpdf.app/updates');
 
 class InstalledApp {
