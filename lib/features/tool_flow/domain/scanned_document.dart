@@ -1,4 +1,4 @@
-enum PageFilter { original, grayscale, blackAndWhite }
+enum PageFilter { original, magicColor, grayscale, blackAndWhite }
 
 class ScannedPage {
   final String id;

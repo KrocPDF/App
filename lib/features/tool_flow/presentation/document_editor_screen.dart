@@ -220,6 +220,19 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                   },
                 ),
                 ListTile(
+                  leading: const Icon(Icons.auto_fix_high_outlined),
+                  title: const Text('Magic Color'),
+                  trailing: currentFilter == PageFilter.magicColor
+                      ? const Icon(Icons.check, size: 20)
+                      : null,
+                  onTap: () {
+                    ref
+                        .read(documentEditorProvider.notifier)
+                        .setFilterForCurrentPage(PageFilter.magicColor);
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.filter_b_and_w_outlined),
                   title: const Text('Grayscale'),
                   trailing: currentFilter == PageFilter.grayscale
@@ -863,8 +876,34 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       );
     }
 
-    // Apply filter in preview
-    if (page.filter == PageFilter.grayscale) {
+    // Apply filter in preview (GPU ColorFilter.matrix for instant feedback)
+    if (page.filter == PageFilter.magicColor) {
+      imageWidget = ColorFiltered(
+        colorFilter: const ColorFilter.matrix([
+          1.35,
+          0,
+          0,
+          0,
+          -20,
+          0,
+          1.35,
+          0,
+          0,
+          -20,
+          0,
+          0,
+          1.35,
+          0,
+          -20,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+        child: imageWidget,
+      );
+    } else if (page.filter == PageFilter.grayscale) {
       imageWidget = ColorFiltered(
         colorFilter: const ColorFilter.matrix([
           0.2126,

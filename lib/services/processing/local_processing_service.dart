@@ -283,18 +283,7 @@ Future<Uint8List> _isolateCompilePdf(
         if (rotation != 0) {
           transformed = img.copyRotate(transformed, angle: rotation);
         }
-        if (filterName == 'grayscale') {
-          transformed = img.grayscale(transformed);
-        } else if (filterName == 'blackAndWhite') {
-          transformed = img.grayscale(transformed);
-          for (final pixel in transformed) {
-            final lum = pixel.r.toInt();
-            final val = lum > 128 ? 255 : 0;
-            pixel.r = val;
-            pixel.g = val;
-            pixel.b = val;
-          }
-        }
+        transformed = applyDocumentFilter(transformed, filterName);
         imageBytes = Uint8List.fromList(
           img.encodeJpg(transformed, quality: 90),
         );
@@ -318,4 +307,32 @@ Future<Uint8List> _isolateCompilePdf(
   }
 
   return await pdfDocument.save();
+}
+
+/// Applies the requested document filter preset to [input] off the UI thread.
+img.Image applyDocumentFilter(img.Image input, String filterName) {
+  switch (filterName) {
+    case 'magicColor':
+      return img.adjustColor(
+        input,
+        contrast: 1.35,
+        saturation: 1.25,
+        brightness: 1.05,
+      );
+    case 'grayscale':
+      return img.grayscale(input);
+    case 'blackAndWhite':
+      final bw = img.grayscale(input);
+      for (final pixel in bw) {
+        final lum = pixel.r.toInt();
+        final val = lum > 128 ? 255 : 0;
+        pixel.r = val;
+        pixel.g = val;
+        pixel.b = val;
+      }
+      return bw;
+    case 'original':
+    default:
+      return input;
+  }
 }
