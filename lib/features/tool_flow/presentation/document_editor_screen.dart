@@ -66,6 +66,10 @@ class DocumentEditorNotifier extends StateNotifier<DocumentEditorState> {
     state = state.removeCurrentPage();
   }
 
+  void restorePage(ScannedPage page, int index) {
+    state = state.restorePage(page, index);
+  }
+
   void renameDocument(String newTitle) {
     final trimmed = newTitle.trim();
     if (trimmed.isNotEmpty) {
@@ -345,14 +349,16 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
 
   Future<void> _handleDelete() async {
     final state = ref.read(documentEditorProvider);
-    if (state.currentPage == null) return;
+    final deletedPage = state.currentPage;
+    if (deletedPage == null) return;
+    final deletedIndex = state.selectedPageIndex;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Page'),
         content: Text(
-          'Are you sure you want to delete page ${state.selectedPageIndex + 1}? This action cannot be undone.',
+          'Are you sure you want to delete page ${deletedIndex + 1}? You can undo this immediately after deleting.',
         ),
         actions: [
           OutlinedButton(
@@ -368,11 +374,17 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
     );
 
     if (confirmed == true && mounted) {
-      ref.read(documentEditorProvider.notifier).deleteCurrentPage();
-      final updated = ref.read(documentEditorProvider);
-      if (updated.isEmpty && mounted) {
-        context.pop();
-      }
+      final notifier = ref.read(documentEditorProvider.notifier);
+      notifier.deleteCurrentPage();
+      AppFeedback.info(
+        context,
+        'Deleted page ${deletedIndex + 1}',
+        actionLabel: 'Undo',
+        duration: const Duration(seconds: 5),
+        onAction: () {
+          notifier.restorePage(deletedPage, deletedIndex);
+        },
+      );
     }
   }
 

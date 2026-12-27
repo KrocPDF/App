@@ -130,6 +130,13 @@ class DocumentEditorState {
     return copyWith(pages: updatedPages, selectedPageIndex: nextIndex);
   }
 
+  DocumentEditorState restorePage(ScannedPage page, int index) {
+    final insertIndex = index.clamp(0, pages.length);
+    final updatedPages = List<ScannedPage>.from(pages)
+      ..insert(insertIndex, page);
+    return copyWith(pages: updatedPages, selectedPageIndex: insertIndex);
+  }
+
   DocumentEditorState reorderPages(int oldIndex, int newIndex) {
     if (oldIndex < 0 ||
         oldIndex >= pages.length ||
