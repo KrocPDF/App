@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -114,7 +115,10 @@ class AppUpdateService {
     }
   }
 
-  Future<HttpClientResponse> _downloadResponse(HttpClient client, Uri url) async {
+  Future<HttpClientResponse> _downloadResponse(
+    HttpClient client,
+    Uri url,
+  ) async {
     for (var i = 0; i < 5; i++) {
       if (url.scheme != 'https' ||
           url.userInfo.isNotEmpty ||
@@ -133,7 +137,9 @@ class AppUpdateService {
       if (!response.isRedirect) return response;
       final location = response.headers.value(HttpHeaders.locationHeader);
       await response.drain<void>().timeout(const Duration(seconds: 30));
-      if (location == null) break;
+      if (location == null) {
+        throw const HttpException('Redirect response missing Location header');
+      }
       url = url.resolve(location);
     }
     throw const HttpException('Too many download redirects');
@@ -158,9 +164,15 @@ class AppUpdateService {
       }
 
       var received = 0;
+      final deadline = Stopwatch()..start();
       final sink = await partial.open(mode: FileMode.write);
       try {
-        await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+        await for (final chunk in response.timeout(
+          const Duration(seconds: 30),
+        )) {
+          if (deadline.elapsed > const Duration(minutes: 10)) {
+            throw TimeoutException('Download exceeded total time limit');
+          }
           received += chunk.length;
           if (received > update.size) {
             throw const FormatException('Unexpected APK size');

@@ -4,10 +4,23 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val enableSelfUpdate = project.findProperty("enableSelfUpdate")?.toString()?.toBoolean() == true ||
+    (project.findProperty("dart-defines") as? String)
+        ?.split(",")
+        ?.mapNotNull { runCatching { String(java.util.Base64.getDecoder().decode(it)) }.getOrNull() }
+        ?.any { it == "ENABLE_SELF_UPDATE=true" } == true
+
 android {
     namespace = "com.krocpdf.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "28.2.13676358"
+
+    if (enableSelfUpdate) {
+        sourceSets {
+            getByName("debug").manifest.srcFile("src/sideload/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/sideload/AndroidManifest.xml")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

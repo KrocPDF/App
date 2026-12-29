@@ -186,6 +186,6 @@
 ## D-018: User-Initiated Android Updates
 - Date: 2026-12-23
 - Change: Settings checks the public KrocPDF/App GitHub release endpoint only when the user requests it. Stable releases are compared against the installed Android version and matched to a supported ABI.
-- Privacy: No background checks or document uploads. Disabled by default for Google Play Store compliance (no `REQUEST_INSTALL_PACKAGES` in the Play Store manifest); enabled for direct GitHub APK builds via `--dart-define=ENABLE_SELF_UPDATE=true`. iOS and Web do not expose APK updates.
+- Privacy: No background checks or document uploads. Disabled by default for Google Play Store compliance (no `REQUEST_INSTALL_PACKAGES` in the Play Store manifest); enabled for direct GitHub APK builds via `--dart-define=ENABLE_SELF_UPDATE=true`, which also merges `src/sideload/AndroidManifest.xml` (`REQUEST_INSTALL_PACKAGES`). iOS and Web do not expose APK updates.
 - Distribution: Published APKs must use the same signing key and increasing version codes; Android validates the update signature. Debug-signed CI artifacts are not intended for updating production installs.
 - Status: Accepted

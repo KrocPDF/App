@@ -100,6 +100,10 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       if (!mounted) return;
       setState(() => _downloaded = true);
       await _install();
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() => _downloaded = false);
+      AppFeedback.error(context, e.message);
     } catch (_) {
       if (!mounted) return;
       // A missing cached APK or failed installation should allow a fresh check.
