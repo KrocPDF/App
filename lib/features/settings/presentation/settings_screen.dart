@@ -2,7 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_limits.dart';
-import 'app_update_card.dart';
+import 'app_update_card_stub.dart' if (dart.library.io) 'app_update_card.dart';
+
+const bool _enableSelfUpdate = bool.fromEnvironment(
+  'ENABLE_SELF_UPDATE',
+  defaultValue: false,
+);
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -98,7 +103,9 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 12),
 
               // App Version Card
-              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              if (_enableSelfUpdate &&
+                  !kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android)
                 const AppUpdateCard()
               else
                 Container(

@@ -1,6 +1,8 @@
 package com.krocpdf.app
 
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -18,7 +20,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "installedApp" -> {
-                            val info = packageManager.getPackageInfo(packageName, 0)
+                            val info = currentPackageInfo()
                             result.success(mapOf(
                                 "version" to info.versionName,
                                 "abis" to Build.SUPPORTED_ABIS.toList()
@@ -51,10 +53,34 @@ class MainActivity : FlutterActivity() {
                 }
             }
     }
+    private fun currentPackageInfo(): PackageInfo {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+    }
+
+    private fun archivePackageInfo(apkPath: String): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageArchiveInfo(
+                apkPath,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageArchiveInfo(apkPath, 0)
+        }
+    }
+
     private fun installUpdate(): Boolean {
         val apk = File(cacheDir, "updates/update.apk")
         check(apk.isFile) { "Update APK not found" }
-        val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+        val archive = archivePackageInfo(apk.absolutePath)
         check(archive?.packageName == packageName) { "Invalid update package" }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
