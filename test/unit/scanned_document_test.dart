@@ -101,6 +101,33 @@ void main() {
       expect(removed.selectedPageIndex, equals(0));
     });
 
+    test('restores deleted page at original index and preserves edits', () {
+      const editedPage = ScannedPage(
+        id: '2',
+        originalPath: '/path2',
+        rotationDegrees: 90,
+        filter: PageFilter.grayscale,
+      );
+      final state = DocumentEditorState(
+        documentTitle: 'Test Doc',
+        pages: const [
+          ScannedPage(id: '1', originalPath: '/path1'),
+          editedPage,
+          ScannedPage(id: '3', originalPath: '/path3'),
+        ],
+        selectedPageIndex: 1,
+      );
+
+      final removed = state.removeCurrentPage();
+      expect(removed.pages.map((p) => p.id).toList(), equals(['1', '3']));
+
+      final restored = removed.restorePage(editedPage, 1);
+      expect(restored.pages.map((p) => p.id).toList(), equals(['1', '2', '3']));
+      expect(restored.selectedPageIndex, equals(1));
+      expect(restored.currentPage?.rotationDegrees, equals(90));
+      expect(restored.currentPage?.filter, equals(PageFilter.grayscale));
+    });
+
     test('renames document title', () {
       const state = DocumentEditorState(documentTitle: 'Old Title');
 
