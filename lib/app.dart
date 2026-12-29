@@ -133,10 +133,11 @@ class KrocApp extends StatelessWidget {
 /// Helper to launch camera scanner with graceful error handling
 Future<void> launchDocumentScanner(BuildContext context, WidgetRef ref) async {
   try {
-    final pictures = await CunningDocumentScanner.getPictures(
+    final scanResult = await CunningDocumentScanner.scanDocuments(
       androidScannerMode: AndroidScannerMode.full,
       scannerSource: ScannerSource.camera,
     );
+    final pictures = scanResult?.images;
     if (pictures != null && pictures.isNotEmpty && context.mounted) {
       ref.read(documentEditorProvider.notifier).init(pictures);
       context.push('/edit-document');

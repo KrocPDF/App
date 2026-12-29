@@ -178,11 +178,7 @@ void main() {
         await tester.enterText(fieldFinder, 'renamed_doc.pdf');
         await tester.pump();
         await tester.tap(find.byTooltip('Save'));
-        for (
-          int i = 0;
-          i < 15 && fieldFinder.evaluate().isNotEmpty;
-          i++
-        ) {
+        for (int i = 0; i < 15 && fieldFinder.evaluate().isNotEmpty; i++) {
           await tester.runAsync(() async {
             await Future<void>.delayed(const Duration(milliseconds: 50));
           });

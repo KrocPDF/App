@@ -4,6 +4,7 @@ import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 
@@ -412,7 +413,8 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
 
   Future<void> _handleKeepScanning() async {
     try {
-      final pictures = await CunningDocumentScanner.getPictures();
+      final scanResult = await CunningDocumentScanner.scanDocuments();
+      final pictures = scanResult?.images;
       if (pictures != null && pictures.isNotEmpty && mounted) {
         ref.read(documentEditorProvider.notifier).addPages(pictures);
       }
