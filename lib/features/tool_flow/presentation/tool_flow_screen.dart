@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'document_editor_screen.dart';
+import 'widgets/pdf_page_thumbnail_grid.dart';
 
 import '../../../core/constants/app_limits.dart';
 import '../../../core/errors/app_error.dart';
@@ -105,6 +106,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
   );
   SplitMode _splitMode = SplitMode.customRanges;
   int _splitTotalPages = 1;
+  Set<int> _selectedSplitPages = <int>{};
   bool _splitIsEncrypted = false;
   SplitValidationResult _splitValidation = const SplitValidationResult(
     isValid: false,
@@ -974,6 +976,7 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
       _splitPartsController.text = '2';
       _splitMode = SplitMode.customRanges;
       _splitTotalPages = 1;
+      _selectedSplitPages = <int>{};
       _splitIsEncrypted = false;
       _splitValidation = const SplitValidationResult(isValid: false);
       _isSplitting = false;
@@ -1207,10 +1210,16 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
     }
   }
 
-  void _updateSplitValidation() {
+  void _updateSplitValidation({bool syncGridFromText = true}) {
     setState(() {
       switch (_splitMode) {
         case SplitMode.customRanges:
+          if (syncGridFromText) {
+            _selectedSplitPages = parsePageRangeSelection(
+              _splitRangesController.text,
+              _splitTotalPages,
+            );
+          }
           _splitValidation = SplitRangeValidator.validateRanges(
             _splitRangesController.text,
             _splitTotalPages,
@@ -1237,6 +1246,22 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
           break;
       }
     });
+  }
+
+  void _toggleSplitPageThumbnail(int pageNumber) {
+    final next = Set<int>.from(_selectedSplitPages);
+    if (!next.add(pageNumber)) {
+      next.remove(pageNumber);
+    }
+    _selectedSplitPages = next;
+    _splitRangesController.text = formatPageRanges(next);
+    _updateSplitValidation(syncGridFromText: false);
+  }
+
+  void _clearSplitPageSelection() {
+    _selectedSplitPages = <int>{};
+    _splitRangesController.clear();
+    _updateSplitValidation(syncGridFromText: false);
   }
 
   Future<void> _promptOrStartSplit() async {
@@ -4649,6 +4674,16 @@ class _ToolFlowScreenState extends ConsumerState<ToolFlowScreen> {
                 ],
               ],
             ),
+            if (_selectedFiles.isNotEmpty && _splitTotalPages > 0) ...[
+              const SizedBox(height: 16),
+              PdfPageThumbnailGrid(
+                filePath: _selectedFiles.first.path,
+                totalPages: _splitTotalPages,
+                selectedPages: _selectedSplitPages,
+                onTogglePage: _toggleSplitPageThumbnail,
+                onClearSelection: _clearSplitPageSelection,
+              ),
+            ],
           ] else if (_splitMode == SplitMode.everyNPages) ...[
             Text(
               'Pages per file (N)',
