@@ -26,6 +26,8 @@ class FilesScreen extends ConsumerStatefulWidget {
 
 class _FilesScreenState extends ConsumerState<FilesScreen>
     with WidgetsBindingObserver {
+  bool _isSelectionMode = false;
+  final Set<String> _selectedDocIds = <String>{};
   String? _renamingDocId;
   final TextEditingController _renameController = TextEditingController();
   final FocusNode _renameFocusNode = FocusNode();
@@ -60,6 +62,130 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
       _searchQuery = '';
       _selectedCategory = FileFilterCategory.all;
     });
+  }
+
+  void _enterSelectionMode(SavedDocument doc) {
+    if (_renamingDocId != null) {
+      _cancelInlineRename();
+    }
+    setState(() {
+      _isSelectionMode = true;
+      _selectedDocIds.add(doc.id);
+    });
+  }
+
+  void _toggleDocSelection(SavedDocument doc) {
+    setState(() {
+      if (_selectedDocIds.contains(doc.id)) {
+        _selectedDocIds.remove(doc.id);
+      } else {
+        _selectedDocIds.add(doc.id);
+      }
+    });
+  }
+
+  void _exitSelectionMode() {
+    setState(() {
+      _isSelectionMode = false;
+      _selectedDocIds.clear();
+    });
+  }
+
+  void _toggleSelectAll(List<SavedDocument> visibleDocs) {
+    if (visibleDocs.isEmpty) return;
+    final allSelected = visibleDocs.every(
+      (d) => _selectedDocIds.contains(d.id),
+    );
+    setState(() {
+      if (allSelected) {
+        _selectedDocIds.removeAll(visibleDocs.map((d) => d.id));
+      } else {
+        _selectedDocIds.addAll(visibleDocs.map((d) => d.id));
+      }
+    });
+  }
+
+  Future<void> _handleBatchShare(List<SavedDocument> selectedDocs) async {
+    if (selectedDocs.isEmpty) return;
+    final existing = <SavedDocument>[];
+    var hasMissing = false;
+    for (final doc in selectedDocs) {
+      if (await File(doc.filePath).exists()) {
+        existing.add(doc);
+      } else {
+        hasMissing = true;
+      }
+    }
+
+    if (hasMissing) {
+      await ref.read(savedFilesProvider.notifier).checkExternalDeletions();
+      if (mounted) {
+        final existingIds = existing.map((d) => d.id).toSet();
+        setState(() {
+          _selectedDocIds.retainAll(existingIds);
+        });
+      }
+    }
+
+    if (existing.isEmpty) {
+      if (mounted) {
+        AppFeedback.info(
+          context,
+          'Selected files were deleted or moved from device storage.',
+        );
+      }
+      return;
+    }
+
+    try {
+      // ignore: deprecated_member_use
+      await Share.shareXFiles([
+        for (final doc in existing) XFile(doc.filePath),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        AppFeedback.error(context, 'Failed to share selected files: $e');
+      }
+    }
+  }
+
+  Future<void> _handleBatchDelete(List<SavedDocument> selectedDocs) async {
+    final count = selectedDocs.length;
+    if (count == 0) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete $count ${count == 1 ? 'File' : 'Files'}?'),
+        content: Text(
+          'Are you sure you want to delete $count selected ${count == 1 ? 'file' : 'files'}? This cannot be undone.',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      await ref.read(savedFilesProvider.notifier).deleteMany(selectedDocs);
+      if (!mounted) return;
+      _exitSelectionMode();
+      AppFeedback.success(
+        context,
+        'Deleted $count ${count == 1 ? 'file' : 'files'}',
+      );
+    }
   }
 
   @override
@@ -524,55 +650,119 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
       query: _searchQuery,
       category: _selectedCategory,
     );
+    final validIds = files.map((d) => d.id).toSet();
+    final activeSelectedIds = _selectedDocIds.intersection(validIds);
+    final selectedDocs = files
+        .where((d) => activeSelectedIds.contains(d.id))
+        .toList();
+    final inSelectionMode = _isSelectionMode && files.isNotEmpty;
+    final allVisibleSelected =
+        filteredFiles.isNotEmpty &&
+        filteredFiles.every((d) => activeSelectedIds.contains(d.id));
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Files'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_outlined),
-            onPressed: () => ref.read(savedFilesProvider.notifier).refresh(),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: files.isNotEmpty
-          ? FloatingActionButton.extended(
-              onPressed: _handleImportFile,
-              icon: const Icon(Icons.add),
-              label: const Text('Import PDF'),
-            )
-          : null,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580),
-          child: files.isEmpty
-              ? _buildEmptyState(context, isDark, borderColor)
-              : Column(
-                  children: [
-                    _buildSearchAndFilters(context, isDark, borderColor),
-                    Expanded(
-                      child: filteredFiles.isEmpty
-                          ? _buildNoMatchesState(context, isDark, borderColor)
-                          : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
-                              itemCount: filteredFiles.length,
-                              separatorBuilder: (context, index) =>
-                                  const SizedBox(height: 10),
-                              itemBuilder: (context, index) {
-                                final doc = filteredFiles[index];
-                                return _buildFileCard(
-                                  context,
-                                  doc,
-                                  isDark,
-                                  borderColor,
-                                );
-                              },
-                            ),
-                    ),
-                  ],
+    return PopScope(
+      canPop: !inSelectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && inSelectionMode) {
+          _exitSelectionMode();
+        }
+      },
+      child: Scaffold(
+        appBar: inSelectionMode
+            ? AppBar(
+                leading: IconButton(
+                  tooltip: 'Cancel selection',
+                  icon: const Icon(Icons.close),
+                  onPressed: _exitSelectionMode,
                 ),
+                title: Text('${selectedDocs.length} selected'),
+                actions: [
+                  IconButton(
+                    tooltip: allVisibleSelected ? 'Deselect all' : 'Select all',
+                    icon: Icon(
+                      allVisibleSelected
+                          ? Icons.deselect_outlined
+                          : Icons.select_all,
+                    ),
+                    onPressed: filteredFiles.isEmpty
+                        ? null
+                        : () => _toggleSelectAll(filteredFiles),
+                  ),
+                  IconButton(
+                    tooltip: 'Share selected',
+                    icon: const Icon(Icons.share_outlined),
+                    onPressed: selectedDocs.isEmpty
+                        ? null
+                        : () => _handleBatchShare(selectedDocs),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete selected',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: selectedDocs.isEmpty
+                        ? null
+                        : () => _handleBatchDelete(selectedDocs),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              )
+            : AppBar(
+                title: const Text('Files'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh_outlined),
+                    onPressed: () =>
+                        ref.read(savedFilesProvider.notifier).refresh(),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+        floatingActionButton: (files.isNotEmpty && !inSelectionMode)
+            ? FloatingActionButton.extended(
+                onPressed: _handleImportFile,
+                icon: const Icon(Icons.add),
+                label: const Text('Import PDF'),
+              )
+            : null,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580),
+            child: files.isEmpty
+                ? _buildEmptyState(context, isDark, borderColor)
+                : Column(
+                    children: [
+                      _buildSearchAndFilters(context, isDark, borderColor),
+                      Expanded(
+                        child: filteredFiles.isEmpty
+                            ? _buildNoMatchesState(context, isDark, borderColor)
+                            : ListView.separated(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  88,
+                                ),
+                                itemCount: filteredFiles.length,
+                                separatorBuilder: (context, index) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (context, index) {
+                                  final doc = filteredFiles[index];
+                                  return _buildFileCard(
+                                    context,
+                                    doc,
+                                    isDark,
+                                    borderColor,
+                                    inSelectionMode: inSelectionMode,
+                                    isSelected: activeSelectedIds.contains(
+                                      doc.id,
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
@@ -776,17 +966,26 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
     BuildContext context,
     SavedDocument doc,
     bool isDark,
-    Color borderColor,
-  ) {
+    Color borderColor, {
+    bool inSelectionMode = false,
+    bool isSelected = false,
+  }) {
     final formattedDate =
         '${doc.createdAt.year}-${doc.createdAt.month.toString().padLeft(2, '0')}-${doc.createdAt.day.toString().padLeft(2, '0')} ${doc.createdAt.hour.toString().padLeft(2, '0')}:${doc.createdAt.minute.toString().padLeft(2, '0')}';
-    final isRenamingThis = _renamingDocId == doc.id;
+    final isRenamingThis = !inSelectionMode && _renamingDocId == doc.id;
     final ext = FilesRepository.extensionOf(doc.filePath);
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111111) : Colors.white,
-        border: Border.all(color: borderColor, width: 1),
+        color: isSelected
+            ? (isDark ? const Color(0xFF1C1C1C) : const Color(0xFFF3F3F3))
+            : (isDark ? const Color(0xFF111111) : Colors.white),
+        border: Border.all(
+          color: isSelected
+              ? (isDark ? Colors.white : Colors.black)
+              : borderColor,
+          width: isSelected ? 1.8 : 1,
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -858,9 +1057,21 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
           ] else
             Row(
               children: [
+                if (inSelectionMode) ...[
+                  Checkbox(
+                    value: isSelected,
+                    onChanged: (_) => _toggleDocSelection(doc),
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 Expanded(
                   child: InkWell(
-                    onTap: () => _handleView(doc),
+                    onTap: inSelectionMode
+                        ? () => _toggleDocSelection(doc)
+                        : () => _handleView(doc),
+                    onLongPress: inSelectionMode
+                        ? () => _toggleDocSelection(doc)
+                        : () => _enterSelectionMode(doc),
                     borderRadius: BorderRadius.circular(6),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -940,109 +1151,112 @@ class _FilesScreenState extends ConsumerState<FilesScreen>
                     ),
                   ),
                 ),
-                // Overflow popup menu for quick actions
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 20),
-                  tooltip: 'File actions',
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'view':
-                        _handleView(doc);
-                        break;
-                      case 'share':
-                        _handleShare(doc);
-                        break;
-                      case 'edit':
-                        _handleEdit(doc);
-                        break;
-                      case 'print':
-                        _handlePrint(doc);
-                        break;
-                      case 'rename':
-                        _handleRename(doc);
-                        break;
-                      case 'delete':
-                        _handleDelete(doc);
-                        break;
-                    }
-                  },
-                  itemBuilder: (ctx) => [
-                    const PopupMenuItem(
-                      value: 'view',
-                      child: _ActionRow(
-                        icon: Icons.visibility_outlined,
-                        text: 'View',
+                // Overflow popup menu for quick actions (hidden in selection mode)
+                if (!inSelectionMode)
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert, size: 20),
+                    tooltip: 'File actions',
+                    onSelected: (action) {
+                      switch (action) {
+                        case 'view':
+                          _handleView(doc);
+                          break;
+                        case 'share':
+                          _handleShare(doc);
+                          break;
+                        case 'edit':
+                          _handleEdit(doc);
+                          break;
+                        case 'print':
+                          _handlePrint(doc);
+                          break;
+                        case 'rename':
+                          _handleRename(doc);
+                          break;
+                        case 'delete':
+                          _handleDelete(doc);
+                          break;
+                      }
+                    },
+                    itemBuilder: (ctx) => [
+                      const PopupMenuItem(
+                        value: 'view',
+                        child: _ActionRow(
+                          icon: Icons.visibility_outlined,
+                          text: 'View',
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'share',
-                      child: _ActionRow(
-                        icon: Icons.share_outlined,
-                        text: 'Share',
+                      const PopupMenuItem(
+                        value: 'share',
+                        child: _ActionRow(
+                          icon: Icons.share_outlined,
+                          text: 'Share',
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: _ActionRow(
-                        icon: Icons.edit_outlined,
-                        text: 'Edit',
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: _ActionRow(
+                          icon: Icons.edit_outlined,
+                          text: 'Edit',
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'print',
-                      child: _ActionRow(
-                        icon: Icons.print_outlined,
-                        text: 'Print',
+                      const PopupMenuItem(
+                        value: 'print',
+                        child: _ActionRow(
+                          icon: Icons.print_outlined,
+                          text: 'Print',
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rename',
-                      child: _ActionRow(
-                        icon: Icons.drive_file_rename_outline,
-                        text: 'Rename',
+                      const PopupMenuItem(
+                        value: 'rename',
+                        child: _ActionRow(
+                          icon: Icons.drive_file_rename_outline,
+                          text: 'Rename',
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: _ActionRow(
-                        icon: Icons.delete_outline,
-                        text: 'Delete',
-                        isDestructive: true,
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: _ActionRow(
+                          icon: Icons.delete_outline,
+                          text: 'Delete',
+                          isDestructive: true,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+              ],
+            ),
+          if (!inSelectionMode) ...[
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            const SizedBox(height: 6),
+            // Direct action buttons row for fast 1-tap usage
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _QuickActionButton(
+                  icon: Icons.visibility_outlined,
+                  label: 'View',
+                  onTap: () => _handleView(doc),
+                ),
+                _QuickActionButton(
+                  icon: Icons.share_outlined,
+                  label: 'Share',
+                  onTap: () => _handleShare(doc),
+                ),
+                _QuickActionButton(
+                  icon: Icons.edit_outlined,
+                  label: 'Edit',
+                  onTap: () => _handleEdit(doc),
+                ),
+                _QuickActionButton(
+                  icon: Icons.print_outlined,
+                  label: 'Print',
+                  onTap: () => _handlePrint(doc),
                 ),
               ],
             ),
-          const SizedBox(height: 8),
-          const Divider(height: 1),
-          const SizedBox(height: 6),
-          // Direct action buttons row for fast 1-tap usage
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _QuickActionButton(
-                icon: Icons.visibility_outlined,
-                label: 'View',
-                onTap: () => _handleView(doc),
-              ),
-              _QuickActionButton(
-                icon: Icons.share_outlined,
-                label: 'Share',
-                onTap: () => _handleShare(doc),
-              ),
-              _QuickActionButton(
-                icon: Icons.edit_outlined,
-                label: 'Edit',
-                onTap: () => _handleEdit(doc),
-              ),
-              _QuickActionButton(
-                icon: Icons.print_outlined,
-                label: 'Print',
-                onTap: () => _handlePrint(doc),
-              ),
-            ],
-          ),
+          ],
         ],
       ),
     );
